@@ -20,9 +20,19 @@ Billing, usage ingestion, plans, invoices, and authentication are intentionally 
 
 When PostgreSQL is unavailable, the health endpoint reports a degraded status instead of exposing connection details.
 
+## Specifications
+
+The behavior this service must implement is specified in [`specs/`](specs/README.md):
+
+- [`specs/overview.md`](specs/overview.md) — scope, plan limits and non-goals.
+- [`specs/architecture.md`](specs/architecture.md) — layers, request paths and scaffold gaps.
+- [`specs/api.md`](specs/api.md) — endpoints, headers and status codes.
+- [`specs/data/model.md`](specs/data/model.md) — schema, indexes and invariants.
+- [`specs/coordination/contracts.md`](specs/coordination/contracts.md) — money units, pricing constants and error codes.
+- [`specs/delivery/plan.md`](specs/delivery/plan.md) — phases, gates and required artifacts.
+
+Agents should start at [`AGENTS.md`](AGENTS.md).
+
 ## Suggested next implementation order
 
-1. Add database migrations and the core usage/customer/plan schema.
-2. Add validated usage-event ingestion.
-3. Add metering and invoice calculation services.
-4. Add persistence-backed billing endpoints and tests.
+Superseded by [`specs/delivery/plan.md`](specs/delivery/plan.md); kept only as historical scaffold guidance.
