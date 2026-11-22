@@ -1,7 +1,7 @@
 # Architecture
 
-**Status:** Target architecture agreed 2026-11-14; only the health scaffold exists.
-**Last updated:** 2026-11-14
+**Status:** Target architecture agreed 2026-11-14; usage write and read paths implemented 2026-11-22, Stripe path still absent.
+**Last updated:** 2026-11-22
 
 ## Components
 
@@ -55,20 +55,20 @@ Loads tenants with usage in the last closed period, upserts an immutable snapsho
 
 ## Scaffold gaps to fix before feature work
 
-These are observed in the current repository and are prerequisites for the first phase, not optional cleanup.
+These were prerequisites for the first phase; all are resolved except the Stripe path.
 
-| Gap | Observation | Required outcome |
+| Gap | Observation | Status 2026-11-22 |
 | --- | --- | --- |
-| Docker start command | `Dockerfile` runs `node server.js`, but the entrypoint is `src/server.js` | Container boots the real entrypoint |
-| No test script | `package.json` has `start` and `dev` only | `npm test` runs `node --test` |
-| No schema tooling | `db/migrations/` is empty and nothing applies it | `npm run migrate` applies ordered SQL idempotently |
-| No seed | No demo tenants or plans | `npm run seed` is safe to re-run |
-| Env template | `.env.example` begins with a `[TEMPLATE]` marker line and lacks Stripe, billing and logging variables | Template lists every variable with safe placeholders |
-| No pricing module | Rates do not exist | One pinned, versioned pricing module |
-| Health check coupling | Controller queries `pool` directly | Health stays as-is functionally; new features must not copy this layering shortcut |
-| Stripe dependency | Not installed | `stripe` SDK pinned, initialized from env, absent from tests' network path |
+| Docker start command | Entrypoint must be `src/server.js` | Resolved: `Dockerfile` (correct casing, LF) runs `node src/server.js` with `npm ci --omit=dev`; not build-tested locally |
+| No test script | `npm test` must exist | Resolved: `node --test --test-concurrency=1`, 50 checks |
+| No schema tooling | Ordered migrations must apply idempotently | Resolved: `npm run migrate` applies all pending files and records checksums |
+| No seed | Demo tenants and plans | Resolved: idempotent `npm run seed` |
+| Env template | Placeholders only | Resolved: `.env.example` has database, Stripe and app-origin placeholders; `.env` ignored |
+| No pricing module | One pinned module | Resolved: `src/config/pricing.js` |
+| Health check coupling | Controller queries `pool` directly | Unchanged by design; new features use services and repositories |
+| Stripe dependency | SDK pinned, absent from network tests | Partially resolved: dependency declared, no client or routes yet |
 
-`README.md` still describes the scaffold and its "suggested next order"; the delivery plan supersedes that suggestion and the README must be reconciled when the first feature lands.
+`README.md` was reconciled with the implemented behavior.
 
 ## Deployment and runtime
 

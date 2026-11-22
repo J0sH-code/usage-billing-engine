@@ -1,7 +1,7 @@
 # API
 
-**Status:** `GET /health` implemented; all `/v1` and webhook contracts agreed pending 2026-11-14.
-**Last updated:** 2026-11-14
+**Status:** `GET /health`, `POST /v1/usage` and `GET /v1/usage` implemented and verified 2026-11-22; the two Stripe billing routes remain not implemented.
+**Last updated:** 2026-11-22
 
 Base URL locally: `http://localhost:3000`. JSON in, JSON out, `Content-Type: application/json`.
 All money fields are integer micro-dollars; all token quantities are non-negative integers; timestamps are ISO 8601 UTC.
@@ -17,9 +17,11 @@ No tenant header. Returns `200` when the database answers, `503` with `status: "
 { "status": "ok", "service": "usage-billing-engine", "database": "up", "timestamp": "2026-11-14T00:00:00.000Z" }
 ```
 
-Behavior is unchanged by this spec set. No other route exists today.
+Behavior is unchanged by this spec set.
 
-## Agreed pending
+## Routes and ownership
+
+`POST` and `GET /v1/usage` are implemented (see [`EVIDENCE.md`](../EVIDENCE.md)); the two billing routes remain not implemented and must not be described as available.
 
 | Method | Path | Purpose | Owner |
 | --- | --- | --- | --- |

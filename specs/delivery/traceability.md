@@ -1,7 +1,7 @@
 # Traceability: capstone brief → requirements → evidence
 
-**Status:** Baseline 2026-11-14. Every row is `Not started`.
-**Last updated:** 2026-11-14
+**Status:** Rebuilt 2026-11-22 from the acceptance run. Core metering, quota, pricing, reporting and tenancy are verified; Stripe billing and the remaining submission artifacts are not started. Evidence lives in [`EVIDENCE.md`](../../EVIDENCE.md).
+**Last updated:** 2026-11-22
 
 This table exists so a reviewer — human or agent — can move from a brief promise to the requirement that owns it and the artifact that proves it.
 When a row changes state, change it here and in the owning spec in the same edit.
@@ -48,10 +48,10 @@ When a row changes state, change it here and in the owning spec in the same edit
 
 | Brief phase | Spec phase | Gate evidence |
 | --- | --- | --- |
-| 1 Design | 1 | Specs committed; schema, API and idempotency strategy recorded in `overview`, `data/model`, `api`, `architecture` |
-| 2 Core billing logic | 2 | PROBE 1 and PROBE 2 transcripts |
-| 3 Stripe integration | 3 | PROBE 3 and PROBE 4 transcripts |
-| 4 Cost and finalization | 4 | PROBE 5, totals match, README and evidence complete |
+| 1 Design | 1 | Passed 2026-11-22: specs committed; migrations apply twice; seed is idempotent; health is `up`; `npm test` runs |
+| 2 Core billing logic | 2 | Passed 2026-11-22: PROBE 1 and PROBE 2 transcripts in `EVIDENCE.md`; `npm test` 50/50 |
+| 3 Stripe integration | 3 | Not started: PROBE 3 and PROBE 4 blocked, no billing code |
+| 4 Cost and finalization | 4 | Partial 2026-11-22: PROBE 5 passes and totals match; README and evidence complete; Stripe-dependent items and `capstone.yaml`/`BUILDLOG.md` outstanding |
 
 ## Scope guardrails from the brief
 
@@ -70,11 +70,11 @@ When a row changes state, change it here and in the owning spec in the same edit
 
 | File | Owning spec | State |
 | --- | --- | --- |
-| `README.md` | [overview](../overview.md), Phase 4 tasks | Exists as scaffold; must be rewritten after Gate 3 |
+| `README.md` | [overview](../overview.md), Phase 4 tasks | Rewritten 2026-11-22 with architecture, setup, boundary rule and limitations |
 | `capstone.yaml` | [delivery plan](plan.md#artifact-checklist-for-submission) | Missing |
-| `EVIDENCE.md` | [capture-evidence](../skills/capture-evidence.md) | Missing |
+| `EVIDENCE.md` | [capture-evidence](../skills/capture-evidence.md) | Present 2026-11-22; one entry per requirement, with unverified areas named |
 | `BUILDLOG.md` | [delivery plan](plan.md#artifact-checklist-for-submission) | Missing |
-| `.env.example` | PLAT-006 | Exists; incomplete (placeholder marker, missing Stripe variables) |
+| `.env.example` | PLAT-006 | Complete placeholders for database, Stripe and app origin |
 
 ## Maintenance rule
 

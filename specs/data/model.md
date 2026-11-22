@@ -1,7 +1,7 @@
 # Data model
 
-**Status:** Target schema agreed 2026-11-14; no tables exist yet.
-**Last updated:** 2026-11-14
+**Status:** Schema applied and verified 2026-11-22 through `db/migrations/`; one follow-up migration (`202611220005`) relaxes the `api_calls` column check to match this model.
+**Last updated:** 2026-11-22
 
 PostgreSQL 16. Schema changes happen only through ordered files in `db/migrations/`, applied by `npm run migrate`.
 Column names are `snake_case`; money columns end in `_micros`; quantities are integers; timestamps are `timestamptz`.
@@ -167,6 +167,7 @@ Files are ordered and applied once, recorded in `schema_migrations(filename, app
 | `202611140002_usage.sql` | `usage_events`, `idempotency_keys`, `tenant_period_usage`, indexes and checks |
 | `202611140003_stripe.sql` | `subscriptions`, `stripe_events` |
 | `202611140004_period_snapshots.sql` | `usage_period_snapshots` |
+| `202611220005_usage_event_constraint_fix.sql` | Replaces `api_calls > 0` with `api_calls >= 0`; `chk_usage_type_check` still enforces the agreed combinations |
 
 Rules:
 
