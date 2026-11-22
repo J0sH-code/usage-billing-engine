@@ -1,11 +1,12 @@
 FROM node:20-alpine
-WORKDIR /src/app
+
+WORKDIR /src
 
 COPY package*.json ./
-RUN npm i
+RUN npm ci --omit=dev
 
 COPY . .
 
 EXPOSE 3000
 
-CMD [ "node", "server.js" ] 
+CMD ["node", "src/server.js"]

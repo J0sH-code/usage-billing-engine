@@ -6,11 +6,16 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "migrate": "node scripts/run-migration.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test --test-concurrency=1",
+    "job:close-periods": "node scripts/jobs/close-periods.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "stripe": "^14.0.0"
   }
 }
