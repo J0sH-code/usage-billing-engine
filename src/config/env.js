@@ -1,6 +1,12 @@
 require('dotenv').config();
 
+const { assertTestModeKey } = require('./stripe');
+
 const environment = process.env.NODE_ENV || 'development';
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY || null;
+
+// BILL-008: refuse non-test Stripe keys at startup before accepting traffic.
+assertTestModeKey(stripeSecretKey);
 
 module.exports = {
   nodeEnv: environment,
@@ -10,7 +16,7 @@ module.exports = {
   testDatabaseUrl: process.env.TEST_DATABASE_URL,
   appBaseUrl: process.env.APP_BASE_URL || `http://localhost:${Number(process.env.PORT || 3000)}`,
   stripe: {
-    secretKey: process.env.STRIPE_SECRET_KEY || null,
+    secretKey: stripeSecretKey,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || null,
     priceIdPro: process.env.STRIPE_PRICE_ID_PRO || null
   }
