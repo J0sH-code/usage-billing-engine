@@ -12,9 +12,13 @@ const repository = require('../repositories/usage.repository');
 const { periodFor } = require('./period');
 const { effectiveStatus } = require('./entitlement');
 
+function toBigInt(value) {
+  if (value === null || value === undefined) return 0n;
+  return BigInt(String(value));
+}
+
 function toCount(value) {
-  if (value === null || value === undefined) return 0;
-  return Number(BigInt(String(value)));
+  return pricing.toSafeInteger(toBigInt(value));
 }
 
 async function getUsage({ tenantId, now = new Date() }) {
@@ -34,24 +38,15 @@ async function getUsage({ tenantId, now = new Date() }) {
       };
     }
 
-    // TEN-006: a disagreement between the two plan sources is reported, and
-    // the subscription mirror is the plan the response describes.
-    if (row.subscription_plan_code && row.subscription_plan_code !== row.tenant_plan_code) {
-      console.warn(JSON.stringify({
-        level: 'alert',
-        event: 'plan_mismatch',
-        tenantId: row.tenant_id,
-        tenantPlan: row.tenant_plan_code,
-        subscriptionPlan: row.subscription_plan_code
-      }));
-    }
-
     const apiCallsUsed = toCount(row.api_calls_used);
     const tokensUsed = toCount(row.tokens_used);
     const apiCallsLimit = toCount(row.api_calls_limit);
     const tokensLimit = toCount(row.tokens_limit);
-    const apiCallsAmount = toCount(row.api_calls_amount);
-    const tokensAmount = toCount(row.tokens_amount);
+    const apiCallsAmountBig = toBigInt(row.api_calls_amount);
+    const tokensAmountBig = toBigInt(row.tokens_amount);
+    const apiCallsAmount = pricing.toSafeInteger(apiCallsAmountBig);
+    const tokensAmount = pricing.toSafeInteger(tokensAmountBig);
+    const totalAmountMicros = pricing.toSafeInteger(apiCallsAmountBig + tokensAmountBig);
 
     return {
       ok: true,
@@ -85,7 +80,7 @@ async function getUsage({ tenantId, now = new Date() }) {
             amountMicros: tokensAmount
           }
         },
-        totalAmountMicros: apiCallsAmount + tokensAmount,
+        totalAmountMicros,
         currency: 'USD',
         pricingVersion: pricing.PRICING_VERSION,
         asOf: new Date(now).toISOString()

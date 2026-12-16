@@ -87,8 +87,9 @@ async function getBillingContext(client, tenantId) {
 }
 
 /**
- * Conditional counter upsert. A returned row proves the request fits the
- * plan limits; no row means the predicate rejected it (QTA-002).
+ * Conditional counter upsert. A returned row proves the requested usage type
+ * fits the current plan limit; an unrelated quota dimension with delta = 0
+ * does not falsely block the request (QTA-002, QTA-007).
  */
 async function reserveQuota(client, {
   tenantId,
@@ -101,13 +102,14 @@ async function reserveQuota(client, {
   const { rows } = await client.query(
     `INSERT INTO tenant_period_usage (tenant_id, period_start, api_calls_used, tokens_used)
      SELECT $1, $2::date, $3::bigint, $4::bigint
-     WHERE $3::bigint <= $5::bigint AND $4::bigint <= $6::bigint
+     WHERE ($3::bigint = 0 OR $3::bigint <= $5::bigint)
+       AND ($4::bigint = 0 OR $4::bigint <= $6::bigint)
      ON CONFLICT (tenant_id, period_start) DO UPDATE
      SET api_calls_used = tenant_period_usage.api_calls_used + EXCLUDED.api_calls_used,
          tokens_used = tenant_period_usage.tokens_used + EXCLUDED.tokens_used,
          updated_at = now()
-     WHERE tenant_period_usage.api_calls_used + EXCLUDED.api_calls_used <= $5::bigint
-       AND tenant_period_usage.tokens_used + EXCLUDED.tokens_used <= $6::bigint
+     WHERE (EXCLUDED.api_calls_used = 0 OR tenant_period_usage.api_calls_used + EXCLUDED.api_calls_used <= $5::bigint)
+       AND (EXCLUDED.tokens_used = 0 OR tenant_period_usage.tokens_used + EXCLUDED.tokens_used <= $6::bigint)
      RETURNING api_calls_used, tokens_used`,
     [tenantId, periodStart, apiCallsDelta, tokensDelta, apiCallsLimit, tokensLimit]
   );

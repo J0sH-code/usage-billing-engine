@@ -39,13 +39,17 @@ async function ensureMigrationsTable(client) {
   `);
 }
 
-async function appliedFilenames(client) {
-  const { rows } = await client.query('SELECT filename FROM schema_migrations');
-  return new Set(rows.map((row) => row.filename));
+async function appliedMigrations(client) {
+  const { rows } = await client.query('SELECT filename, checksum FROM schema_migrations');
+  return new Map(rows.map((row) => [row.filename, row.checksum]));
+}
+
+function checksumOf(sql) {
+  return crypto.createHash('md5').update(sql.replace(/\r\n/g, '\n')).digest('hex');
 }
 
 async function applyMigration(client, filename, sql) {
-  const checksum = crypto.createHash('md5').update(sql).digest('hex');
+  const checksum = checksumOf(sql);
 
   await client.query('BEGIN');
   try {
@@ -68,7 +72,7 @@ async function main() {
   const client = await pool.connect();
   try {
     await ensureMigrationsTable(client);
-    const applied = await appliedFilenames(client);
+    const applied = await appliedMigrations(client);
 
     const targets = requested
       ? files.filter((file) => file === requested || file === `${requested}.sql`)
@@ -82,11 +86,17 @@ async function main() {
 
     let appliedCount = 0;
     for (const file of targets) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      const normalizedChecksum = checksumOf(sql);
+      const rawChecksum = crypto.createHash('md5').update(sql).digest('hex');
       if (applied.has(file)) {
+        const recorded = applied.get(file);
+        if (recorded !== normalizedChecksum && recorded !== rawChecksum) {
+          throw new Error(`Checksum drift detected for already-applied migration: ${file}`);
+        }
         console.log(`skip    ${file} (already applied)`);
         continue;
       }
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
       await applyMigration(client, file, sql);
       console.log(`applied ${file}`);
       appliedCount += 1;

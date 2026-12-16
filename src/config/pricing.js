@@ -37,10 +37,17 @@ function halfUp(numerator, denominator) {
  * cannot be represented exactly (COST-001, COST-004).
  */
 function toSafeInteger(value) {
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new RangeError('Computed amount exceeds Number.MAX_SAFE_INTEGER');
+  if (typeof value === 'bigint') {
+    if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+      throw new RangeError('Computed amount exceeds safe integer bounds');
+    }
+    return Number(value);
   }
-  return Number(value);
+  const big = BigInt(String(value));
+  if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new RangeError('Computed amount exceeds safe integer bounds');
+  }
+  return Number(big);
 }
 
 /**
@@ -75,5 +82,6 @@ module.exports = {
   RATES,
   CANONICAL,
   halfUp,
+  toSafeInteger,
   priceEvent
 };

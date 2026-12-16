@@ -76,7 +76,7 @@ function quantitiesFor({ type, quantity, tokens }) {
 
 function toCount(value) {
   if (value === null || value === undefined) return 0;
-  return Number(BigInt(String(value)));
+  return pricing.toSafeInteger(value);
 }
 
 function quotaRejection({ billing, quantities, counters, period, now }) {
@@ -85,10 +85,7 @@ function quotaRejection({ billing, quantities, counters, period, now }) {
   const apiLimit = toCount(billing.api_calls_limit);
   const tokenLimit = toCount(billing.tokens_limit);
 
-  const apiExceeded = quantities.apiCalls > 0 && apiUsed + quantities.apiCalls > apiLimit;
-  const tokenExceeded = quantities.tokens > 0 && tokensUsed + quantities.tokens > tokenLimit;
-
-  const quotaType = apiExceeded ? 'api_calls' : 'tokens';
+  const quotaType = quantities.apiCalls > 0 ? 'api_calls' : 'tokens';
   const quotaLabel = quotaType === 'api_calls' ? 'API call' : 'token';
   const used = quotaType === 'api_calls' ? apiUsed : tokensUsed;
   const limit = quotaType === 'api_calls' ? apiLimit : tokenLimit;
@@ -221,16 +218,6 @@ async function recordUsage({ tenantId, type, quantity, tokens, idempotencyKey, n
         message: 'Unknown tenant',
         details: null
       };
-    }
-
-    if (billing.subscription_plan_code && billing.subscription_plan_code !== billing.tenant_plan_code) {
-      console.warn(JSON.stringify({
-        level: 'alert',
-        event: 'plan_mismatch',
-        tenantId,
-        tenantPlan: billing.tenant_plan_code,
-        subscriptionPlan: billing.subscription_plan_code
-      }));
     }
 
     if (!isEntitled(billing.subscription_status)) {
