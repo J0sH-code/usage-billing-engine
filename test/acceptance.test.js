@@ -23,6 +23,7 @@ if (enabled) {
 const app = enabled ? require('../src/app') : null;
 const appPool = enabled ? require('../src/config/database') : null;
 const { periodFor, lastClosedPeriod } = require('../src/services/period');
+const closeJob = require('../scripts/jobs/close-periods');
 
 const FREE = helpers.FREE_TENANT_ID;
 const PRO = helpers.PRO_TENANT_ID;
@@ -393,4 +394,136 @@ test('USG-004: the close job is re-runnable and writes one snapshot', { skip: !e
   );
   assert.equal(rows[0].n, 1);
   assert.equal(rows[0].total, '200');
+});
+
+test('QTA-002 (ADR-0004): 6 concurrent distinct requests at 999/1000 allow exactly one', { skip: !enabled }, async () => {
+  await setCounter(FREE, 999, 0);
+
+  const responses = await Promise.all(
+    Array.from({ length: 6 }, (_, i) =>
+      postUsage(FREE, `concurrent-boundary-00${i}`, { type: 'api_call', quantity: 1 })
+    )
+  );
+  const statuses = responses.map((r) => r.status).sort();
+  assert.deepEqual(statuses, [201, 429, 429, 429, 429, 429]);
+  assert.equal(await rowCount('usage_events'), 1);
+  assert.equal((await counterFor(FREE)).api_calls_used, '1000');
+});
+
+test('QTA-003/QTA-006/QTA-007: downgraded tenant over one quota is not falsely blocked on the other', { skip: !enabled }, async () => {
+  // Tenant downgraded from Pro -> Free with 1,500 API calls used and 0 tokens used.
+  await setCounter(FREE, 1500, 0);
+
+  const tokenOk = await postUsage(FREE, 'downgrade-token-ok-01', {
+    type: 'ai_tokens',
+    tokens: { input: 100, cached_input: 0, output: 0, reasoning: 0 }
+  });
+  assert.equal(tokenOk.status, 201);
+  assert.equal(tokenOk.json.quota.tokens.used, 100);
+  assert.equal(tokenOk.json.quota.apiCalls.remaining, 0);
+
+  const apiBlocked = await postUsage(FREE, 'downgrade-api-block-1', { type: 'api_call', quantity: 1 });
+  assert.equal(apiBlocked.status, 429);
+  assert.equal(apiBlocked.json.error.details[0].quotaType, 'api_calls');
+  assert.equal(apiBlocked.json.error.details[0].used, 1500);
+  assert.equal(apiBlocked.json.error.details[0].requested, 1);
+  assert.equal(apiBlocked.json.error.details[0].remaining, 0);
+
+  // Reverse: over token limit (150,000), under API calls limit (0).
+  await helpers.resetUsageState(pool);
+  await setCounter(FREE, 0, 150000);
+
+  const apiOk = await postUsage(FREE, 'downgrade-api-ok-0001', { type: 'api_call', quantity: 1 });
+  assert.equal(apiOk.status, 201);
+  assert.equal(apiOk.json.quota.apiCalls.used, 1);
+
+  const tokenBlocked = await postUsage(FREE, 'downgrade-tok-block-1', tokenPayload);
+  assert.equal(tokenBlocked.status, 429);
+  assert.equal(tokenBlocked.json.error.details[0].quotaType, 'tokens');
+  assert.equal(tokenBlocked.json.error.details[0].used, 150000);
+  assert.equal(tokenBlocked.json.error.details[0].requested, 2500);
+});
+
+test('MET-003: replay after a plan upgrade returns the original Free response byte-for-byte', { skip: !enabled }, async () => {
+  const first = await postUsage(FREE, 'upgrade-replay-key-01', { type: 'api_call', quantity: 1 });
+  assert.equal(first.status, 201);
+  assert.equal(first.json.quota.apiCalls.limit, 1000);
+
+  await pool.query(`UPDATE tenants SET plan_code = 'pro' WHERE id = $1`, [FREE]);
+
+  const replay = await postUsage(FREE, 'upgrade-replay-key-01', { type: 'api_call', quantity: 1 });
+  assert.equal(replay.status, 201);
+  assert.equal(replay.headers['idempotency-replayed'], 'true');
+  assert.equal(replay.text, first.text);
+});
+
+test('PLAT-002: malformed JSON returns 400 malformed_json and echoes X-Request-Id', { skip: !enabled }, async () => {
+  const res = await httpHelpers.request(server, 'POST', '/v1/usage', {
+    headers: {
+      'X-Tenant-Id': FREE,
+      'Idempotency-Key': 'malformed-json-0001',
+      'X-Request-Id': 'req-boundary-400'
+    },
+    rawBody: '{bad json'
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.headers['x-request-id'], 'req-boundary-400');
+  assert.equal(res.json.error.code, 'malformed_json');
+  assert.equal(res.json.error.requestId, 'req-boundary-400');
+});
+
+test('USG-004/TEN-006/PLAT-003: close job deduplicates multi-event tenants, honors subscription plan, and retries + alerts on failure', { skip: !enabled }, async () => {
+  const period = lastClosedPeriod(new Date());
+  await pool.query(`UPDATE subscriptions SET plan_code = 'free' WHERE tenant_id = $1`, [PRO]);
+
+  for (let i = 1; i <= 3; i += 1) {
+    await pool.query(
+      `INSERT INTO usage_events (
+         tenant_id, type, api_calls, billable_quantity, amount_micros,
+         pricing_version, idempotency_key, request_hash, period_start
+       ) VALUES ($1, 'api_call', 1, 1, 200, '2026-11-v1', $2, 'hash', $3)`,
+      [PRO, `close-multi-key-${i}`, period.start]
+    );
+  }
+  await setCounter(PRO, 3, 0, period.start);
+
+  const summary = await closeJob.run(new Date(), {
+    dbPool: pool,
+    logger: { log: () => {}, error: () => {} }
+  });
+  assert.equal(summary.tenants, 1);
+  assert.equal(summary.failures, 0);
+
+  const { rows } = await pool.query(
+    `SELECT plan_code, api_calls_used::text, total_amount_micros::text
+     FROM usage_period_snapshots WHERE tenant_id = $1 AND period_start = $2`,
+    [PRO, period.start]
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].plan_code, 'free');
+  assert.equal(rows[0].api_calls_used, '3');
+  assert.equal(rows[0].total_amount_micros, '600');
+
+  // Fault-injected failure: must try 4 times (3 backoff sleeps) and emit alert.
+  let attempts = 0;
+  const sleeps = [];
+  const errors = [];
+  const failedSummary = await closeJob.run(new Date(), {
+    dbPool: pool,
+    baseDelaysMs: [250, 1000, 4000],
+    sleepFn: async (ms) => { sleeps.push(ms); },
+    closeTenantFn: async () => {
+      attempts += 1;
+      throw new Error('simulated snapshot failure');
+    },
+    logger: { log: () => {}, error: (line) => errors.push(line) }
+  });
+  assert.equal(attempts, 4);
+  assert.equal(sleeps.length, 3);
+  assert.equal(failedSummary.failures, 1);
+  assert.equal(errors.length, 1);
+  const parsedAlert = JSON.parse(errors[0]);
+  assert.equal(parsedAlert.level, 'alert');
+  assert.equal(parsedAlert.job, 'close-periods');
+  assert.equal(parsedAlert.tenantId, PRO);
 });

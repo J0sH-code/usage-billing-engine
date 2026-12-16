@@ -8,6 +8,7 @@ function startServer(app) {
 }
 
 function stopServer(server) {
+  if (!server) return Promise.resolve();
   return new Promise((resolve) => server.close(resolve));
 }
 

@@ -57,3 +57,8 @@ test('COST-001: large quantities stay exact through BigInt arithmetic', () => {
   const priced = pricing.priceEvent({ type: 'api_call', quantity: 1000 });
   assert.equal(priced.amountMicros, 200_000);
 });
+
+test('COST-001: toSafeInteger rejects values above Number.MAX_SAFE_INTEGER', () => {
+  assert.equal(pricing.toSafeInteger(6750n), 6750);
+  assert.throws(() => pricing.toSafeInteger(BigInt(Number.MAX_SAFE_INTEGER) + 1n), RangeError);
+});
