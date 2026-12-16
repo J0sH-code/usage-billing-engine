@@ -15,8 +15,8 @@ require('dotenv').config();
 const pool = require('../../src/config/database');
 const { lastClosedPeriod } = require('../../src/services/period');
 
-const ATTEMPTS = 3;
 const BASE_DELAYS_MS = [250, 1000, 4000];
+const ATTEMPTS = BASE_DELAYS_MS.length + 1; // 1 initial attempt + 3 retries (250ms, 1s, 4s)
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -26,9 +26,9 @@ function toBigIntString(value) {
   return BigInt(String(value ?? 0)).toString();
 }
 
-async function tenantsWithActivity(periodStart) {
-  const { rows } = await pool.query(
-    `SELECT t.id
+async function tenantsWithActivity(periodStart, dbPool = pool) {
+  const { rows } = await dbPool.query(
+    `SELECT DISTINCT t.id
      FROM tenants t
      LEFT JOIN usage_events e
        ON e.tenant_id = t.id AND e.period_start = $1
@@ -41,25 +41,27 @@ async function tenantsWithActivity(periodStart) {
   return rows.map((row) => row.id);
 }
 
-async function closeTenant(tenantId, period) {
-  const client = await pool.connect();
+async function closeTenant(tenantId, period, dbPool = pool) {
+  const client = await dbPool.connect();
   try {
     await client.query('BEGIN');
 
     const { rows } = await client.query(
-      `SELECT t.plan_code,
+      `SELECT COALESCE(s.plan_code, t.plan_code) AS plan_code,
               COALESCE(u.api_calls_used, 0) AS api_calls_used,
               COALESCE(u.tokens_used, 0) AS tokens_used,
               COALESCE(SUM(e.amount_micros) FILTER (WHERE e.type = 'api_call'), 0) AS api_calls_amount,
               COALESCE(SUM(e.amount_micros) FILTER (WHERE e.type = 'ai_tokens'), 0) AS tokens_amount,
               COALESCE(array_agg(DISTINCT e.pricing_version) FILTER (WHERE e.pricing_version IS NOT NULL), '{}') AS pricing_versions
        FROM tenants t
+       LEFT JOIN subscriptions s
+         ON s.tenant_id = t.id
        LEFT JOIN tenant_period_usage u
          ON u.tenant_id = t.id AND u.period_start = $2
        LEFT JOIN usage_events e
          ON e.tenant_id = t.id AND e.period_start = $2
        WHERE t.id = $1
-       GROUP BY t.id, t.plan_code, u.api_calls_used, u.tokens_used`,
+       GROUP BY t.id, t.plan_code, s.plan_code, u.api_calls_used, u.tokens_used`,
       [tenantId, period.start]
     );
 
@@ -114,46 +116,58 @@ async function closeTenant(tenantId, period) {
   }
 }
 
-async function run(now = new Date()) {
+async function run(now = new Date(), options = {}) {
+  const {
+    dbPool = pool,
+    closeTenantFn = (id, p) => closeTenant(id, p, dbPool),
+    baseDelaysMs = BASE_DELAYS_MS,
+    sleepFn = sleep,
+    logger = console
+  } = options;
+
+  const maxAttempts = baseDelaysMs.length + 1;
   const period = lastClosedPeriod(now);
-  const tenantIds = await tenantsWithActivity(period.start);
-  console.log(`close-periods: ${tenantIds.length} tenant(s) for ${period.start}..${period.end}`);
+  const tenantIds = await tenantsWithActivity(period.start, dbPool);
+  logger.log(`close-periods: ${tenantIds.length} tenant(s) for ${period.start}..${period.end}`);
 
   let failures = 0;
+  const alerts = [];
 
   for (const tenantId of tenantIds) {
     let lastError = null;
 
-    for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        await closeTenant(tenantId, period);
+        await closeTenantFn(tenantId, period);
         lastError = null;
         break;
       } catch (error) {
         lastError = error;
-        if (attempt < ATTEMPTS) {
-          const delay = BASE_DELAYS_MS[attempt - 1] * (1 + Math.random() * 0.2);
-          await sleep(Math.round(delay));
+        if (attempt < maxAttempts) {
+          const delay = baseDelaysMs[attempt - 1] * (1 + Math.random() * 0.2);
+          await sleepFn(Math.round(delay));
         }
       }
     }
 
     if (lastError) {
       failures += 1;
-      console.error(JSON.stringify({
+      const alert = {
         level: 'alert',
         job: 'close-periods',
         tenantId,
         periodStart: period.start,
         error: lastError.message
-      }));
+      };
+      alerts.push(alert);
+      logger.error(JSON.stringify(alert));
       continue;
     }
 
-    console.log(`close-periods: snapshot written for ${tenantId}`);
+    logger.log(`close-periods: snapshot written for ${tenantId}`);
   }
 
-  return { period, tenants: tenantIds.length, failures };
+  return { period, tenants: tenantIds.length, failures, alerts };
 }
 
 if (require.main === module) {
@@ -177,4 +191,4 @@ if (require.main === module) {
     .finally(() => pool.end());
 }
 
-module.exports = { run, closeTenant, tenantsWithActivity };
+module.exports = { run, closeTenant, tenantsWithActivity, BASE_DELAYS_MS, ATTEMPTS };
