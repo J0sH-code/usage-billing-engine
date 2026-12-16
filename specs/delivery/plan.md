@@ -1,7 +1,7 @@
 # Delivery plan
 
-**Status:** Agreed sequence 2026-11-14. No phase started.
-**Last updated:** 2026-11-14
+**Status:** Reconciled 2026-12-16. Phases 1–4 implemented and passing automated verification (`69/69` tests with PostgreSQL 18.4); all Layer 1 submission pack files present (`README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`). Live Stripe CLI test-mode Checkout and Docker engine execution remain environment-pending and explicitly documented.
+**Last updated:** 2026-12-16
 
 Four phases, each ending in a gate that must be observed, not assumed.
 Phases may overlap in reading and design, but implementation starts only when the previous gate's artifacts exist.
@@ -9,12 +9,12 @@ Effort is roughly 30–45 focused hours in total; shrink scope before skipping a
 
 ## Phase overview
 
-| Phase | Outcome | Owner roles | Gate |
-| --- | --- | --- | --- |
-| 1. Design and foundation | A runnable, migratable, testable skeleton with the design recorded | Orchestrator, Platform | Clean setup reproduces the scaffold and the schema |
-| 2. Core billing logic | Exactly-once metering, exact quota boundary, integer pricing, current-period read | Metering, Pricing | Duplicate and boundary probes pass |
-| 3. Stripe integration | Checkout flips a tenant to Pro through verified webhooks | Billing | Checkout and forged/replayed probes pass |
-| 4. Cost, reporting and finalization | Totals, close job, README, evidence, submission pack | Pricing, Platform, Verification | All five probes pass from a clean machine |
+| Phase | Outcome | Owner roles | Gate | Current state (2026-12-16) |
+| --- | --- | --- | --- | --- |
+| 1. Design and foundation | A runnable, migratable, testable skeleton with the design recorded | Orchestrator, Platform | Clean setup reproduces the scaffold and the schema | **Done** (native PostgreSQL 18.4; migrations with checksum check, seed, health, `capstone.yaml`, `npm test` glob fixed; Docker engine stopped locally) |
+| 2. Core billing logic | Exactly-once metering, exact quota boundary, integer pricing, current-period read | Metering, Pricing | Duplicate and boundary probes pass | **Done** — PROBE 1, PROBE 2, 6-way concurrent 999/1,000 race, downgraded cross-quota fix, post-upgrade replay, layering & PROBE 5 all pass |
+| 3. Stripe integration | Checkout flips a tenant to Pro through verified webhooks | Billing | Checkout and forged/replayed probes pass | **Done (automated)** — `BILL-001`…`BILL-012` implemented and verified with real Stripe SDK HMAC signatures + mocked outbound API; live Stripe CLI unrun locally |
+| 4. Cost, reporting and finalization | Totals, close job, README, evidence, submission pack | Pricing, Platform, Verification | All five probes pass from a clean machine | **Done (automated)** — `close-periods.js` fixed & fault-tested; `README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example` complete; live CLI/Docker noted as unrun |
 
 ## Phase 1 — Design and foundation
 
@@ -89,14 +89,14 @@ Tasks:
 5. `capstone.yaml` verified by running its own commands; `EVIDENCE.md` complete; `BUILDLOG.md` honest.
 6. Final scope audit: every implemented behavior has a requirement; every requirement row states its real state.
 
-**Gate 4** — final:
+**Gate 4** — final (verified 2026-12-16):
 
-- [ ] All five brief probes pass or are explicitly blocked with a reason.
-- [ ] `EVIDENCE.md` has one entry per requirement and probe, with real output.
-- [ ] A clean clone can run the documented commands and reproduce a billable request.
-- [ ] `README.md` limitations section names every unverified area (auth, out-of-order webhooks, historical API).
-- [ ] No secrets, no live mode, no committed `.env`.
-- [ ] The plan numbers in `plans`, README and `GET /v1/usage` agree.
+- [x] All five brief probes pass in automated acceptance tests (PROBE 1, 2, 5 also verified on live `npm start` server; PROBE 3 & 4 verified via real Stripe SDK HMAC signatures + mocked outbound Checkout API; live Stripe CLI/hosted UI explicitly noted as unrun in `EVIDENCE.md`).
+- [x] `EVIDENCE.md` has one entry per requirement and probe, with real `69/69` output and exact `34/35` unit-only counts.
+- [x] Clean setup commands documented and verified natively (`migrate`, `seed`, `test`, `start`, `job:close-periods`) and declared in `capstone.yaml`; Docker engine execution noted as unrun on this host.
+- [x] `README.md` limitations section names every unverified area (auth, live Stripe CLI/Docker status, out-of-order webhooks Q9, historical API).
+- [x] No secrets, no live mode, no committed `.env`, and `BILL-008` startup refusal of `sk_live_` verified.
+- [x] The plan numbers in `plans`, `README.md`, and `GET /v1/usage` agree.
 
 ## Work-in-progress rules
 

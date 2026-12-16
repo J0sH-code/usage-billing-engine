@@ -1,7 +1,7 @@
 # Architecture
 
-**Status:** Target architecture agreed 2026-11-14; usage write and read paths implemented 2026-11-22, Stripe path still absent.
-**Last updated:** 2026-11-22
+**Status:** Target architecture agreed 2026-11-14; all write, read, Stripe billing/webhook, and background job paths implemented and verified 2026-12-16.
+**Last updated:** 2026-12-16
 
 ## Components
 
@@ -55,18 +55,18 @@ Loads tenants with usage in the last closed period, upserts an immutable snapsho
 
 ## Scaffold gaps to fix before feature work
 
-These were prerequisites for the first phase; all are resolved except the Stripe path.
+These were prerequisites for the first phase; all are resolved as of 2026-12-16.
 
-| Gap | Observation | Status 2026-11-22 |
+| Gap | Observation | Status 2026-12-16 |
 | --- | --- | --- |
-| Docker start command | Entrypoint must be `src/server.js` | Resolved: `Dockerfile` (correct casing, LF) runs `node src/server.js` with `npm ci --omit=dev`; not build-tested locally |
-| No test script | `npm test` must exist | Resolved: `node --test --test-concurrency=1`, 50 checks |
-| No schema tooling | Ordered migrations must apply idempotently | Resolved: `npm run migrate` applies all pending files and records checksums |
+| Docker start command | Entrypoint must be `src/server.js` | Resolved: `Dockerfile` runs `node src/server.js` with `npm ci --omit=dev`; Docker Desktop engine stopped on this host (build not executed) |
+| No test script | `npm test` must exist | Resolved: `node --test --test-concurrency=1 test/*.test.js` (`69/69` with DB, `34/35` unit-only) |
+| No schema tooling | Ordered migrations must apply idempotently | Resolved: `npm run migrate` applies pending files and verifies LF-normalized checksums |
 | No seed | Demo tenants and plans | Resolved: idempotent `npm run seed` |
 | Env template | Placeholders only | Resolved: `.env.example` has database, Stripe and app-origin placeholders; `.env` ignored |
-| No pricing module | One pinned module | Resolved: `src/config/pricing.js` |
-| Health check coupling | Controller queries `pool` directly | Unchanged by design; new features use services and repositories |
-| Stripe dependency | SDK pinned, absent from network tests | Partially resolved: dependency declared, no client or routes yet |
+| No pricing module | One pinned module | Resolved: `src/config/pricing.js` with exported `toSafeInteger` |
+| Layering in middleware/routes | Tenant SQL & usage handlers | Resolved: extracted `src/repositories/tenant.repository.js` and `src/controllers/usage.controller.js`; health check unchanged by design |
+| Stripe dependency & routes | SDK, client guard, Checkout, raw-body webhook | Resolved: `src/config/stripe.js` (`BILL-008` guard), `POST /v1/billing/checkout`, `POST /webhooks/stripe` before `express.json()`, verified in `test/billing.acceptance.test.js` |
 
 `README.md` was reconciled with the implemented behavior.
 

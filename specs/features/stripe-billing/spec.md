@@ -1,8 +1,8 @@
 # Stripe billing
 
-**Document status:** Agreed from the capstone brief 2026-11-14.
-**Delivery status:** Not started.
-**Last updated:** 2026-11-14
+**Document status:** Agreed from the capstone brief 2026-11-14; implemented and verified via automated tests 2026-12-16 (live Stripe CLI/Dashboard session unrun locally).
+**Delivery status:** Done (automated; live CLI pending local Stripe credentials).
+**Last updated:** 2026-12-16
 **Owner / reviewer:** Unassigned / unassigned.
 
 ## Purpose and scope
@@ -15,7 +15,9 @@ It does not own usage, quota or pricing.
 
 ## Current implemented behavior
 
-Not implemented. The `stripe` package is not installed, no webhook route exists, and no billing environment variables are defined.
+Implemented across `src/config/stripe.js`, `src/config/env.js` (`BILL-008` startup guard), `src/validators/billing.js`, `src/repositories/subscription.repository.js`, `src/services/billing.service.js`, `src/services/stripe-events.service.js`, `src/controllers/billing.controller.js`, `src/controllers/webhook.controller.js`, `src/routes/billing.routes.js`, `src/routes/webhook.routes.js`, and wired into `src/app.js` with `POST /webhooks/stripe` (`express.raw`) mounted before `express.json()`.
+
+Verified in `test/billing-unit.test.js` and `test/billing.acceptance.test.js` using real Stripe SDK HMAC-SHA256 webhook verification over raw HTTP bytes and mocked outbound Stripe API calls (`69/69` full suite passing). Live Stripe CLI (`stripe listen`) and hosted Checkout UI have not been executed on this host because Stripe CLI and test-mode account keys are not configured locally.
 
 ## Agreed pending behavior
 
@@ -43,18 +45,18 @@ Not implemented. The `stripe` package is not installed, no webhook route exists,
 
 | Requirement | Observable acceptance condition | Implementation state | Verification evidence |
 | --- | --- | --- | --- |
-| BILL-001 | A Free tenant receives a `checkout.stripe.com` test URL and the session carries its tenant ID | Not started | Not run |
-| BILL-002 | After checkout creation, `GET /v1/usage` still reports Free | Not started | Not run |
-| BILL-003 | A forged signature returns `400` and leaves plan/status unchanged | Not started | Not run; brief PROBE 4 |
-| BILL-004 | Replaying a processed event returns `duplicate: true` and applies nothing twice | Not started | Not run; brief PROBE 4 |
-| BILL-005 | Test Checkout flips the tenant to `pro`; `GET /v1/usage` shows Pro limits | Not started | Not run; brief PROBE 3 |
-| BILL-006 | Duplicate `subscription.updated` events leave one subscription row with the latest status | Not started | Not run |
-| BILL-007 | A forced handler error returns `500`; a retry processes and marks the event processed | Not started | Not run |
-| BILL-008 | Starting with an `sk_live_` key fails fast with a clear message and no secret in the log | Not started | Not run |
-| BILL-009 | An external redirect URL in development returns `400` | Not started | Not run |
-| BILL-010 | Without Stripe env, checkout returns `503` and makes no network call | Not started | Not run |
-| BILL-011 | `subscription.deleted` returns the tenant to Free limits on the next read | Not started | Not run |
-| BILL-012 | `past_due` yields `402` and counters are unchanged | Not started | Not run |
+| BILL-001 | A Free tenant receives a `checkout.stripe.com` test URL and the session carries its tenant ID | Verified (mocked API) | `test/billing.acceptance.test.js` (`POST /v1/billing/checkout`) |
+| BILL-002 | After checkout creation, `GET /v1/usage` still reports Free | Verified | `test/billing.acceptance.test.js` asserts `plan.code === 'free'` and `0` subscription rows |
+| BILL-003 | A forged signature returns `400` and leaves plan/status unchanged | Verified (real SDK HMAC) | `test/billing.acceptance.test.js` forged & missing signature test (PROBE 4) |
+| BILL-004 | Replaying a processed event returns `duplicate: true` and applies nothing twice | Verified (real SDK HMAC) | `test/billing.acceptance.test.js` replay test (PROBE 4) |
+| BILL-005 | Test Checkout flips the tenant to `pro`; `GET /v1/usage` shows Pro limits | Verified (automated; live CLI unrun) | `test/billing.acceptance.test.js` signed `checkout.session.completed` test (PROBE 3) |
+| BILL-006 | Duplicate `subscription.updated` events leave one subscription row with the latest status | Verified | `test/billing.acceptance.test.js` distinct event-ID test |
+| BILL-007 | A forced handler error returns `500`; a retry processes and marks the event processed | Verified | `test/billing.acceptance.test.js` fault-injected hook + retry + unknown tenant + unsupported event tests |
+| BILL-008 | Starting with an `sk_live_` key fails fast with a clear message and no secret in the log | Verified | `test/billing-unit.test.js` + `STRIPE_SECRET_KEY=sk_live_... node -e "require('./src/app')"` exited `1` |
+| BILL-009 | An external redirect URL in development returns `400` | Verified | `test/billing-unit.test.js` + `test/billing.acceptance.test.js` |
+| BILL-010 | Without Stripe env, checkout returns `503` and makes no network call | Verified | `test/billing.acceptance.test.js` + live server probe (`503 billing_not_configured` on both routes) |
+| BILL-011 | `subscription.deleted` returns the tenant to Free limits on the next read | Verified | `test/billing.acceptance.test.js` asserts Free limits, `canceled` status, and preserved counters |
+| BILL-012 | `past_due` yields `402` and counters are unchanged | Verified | `test/billing.acceptance.test.js` signed `past_due` update + `POST /v1/usage` → `402` |
 
 ## API and backend approach
 
@@ -104,13 +106,13 @@ The raw route must be registered before the JSON parser, otherwise verification 
 
 | Task | Owner | Status | Verification / dependency |
 | --- | --- | --- | --- |
-| Stripe config, client, startup test-mode guard | Platform | Pending | BILL-008 check |
-| `stripe_events` and `subscriptions` migrations | Platform | Pending | Migration re-run |
-| Checkout service and controller | Billing | Pending | Mocked session creation test |
-| Raw-body route and signature verification | Billing | Pending | Forged-signature `400` test |
-| Dedupe ledger and retry semantics | Billing | Pending | Duplicate + failure-retry tests |
-| Three event handlers with idempotent upserts | Billing | Pending | Fixture events for each type |
-| Manual test-mode Checkout + CLI replay | Verification | Pending | PROBE 3 and 4 transcripts |
+| Stripe config, client, startup test-mode guard | Platform | Done | `BILL-008` unit test + startup exit-1 probe |
+| `stripe_events` and `subscriptions` migrations | Platform | Done | Migration re-run |
+| Checkout service and controller | Billing | Done | `test/billing.acceptance.test.js` |
+| Raw-body route and signature verification | Billing | Done | Forged-signature `400` test |
+| Dedupe ledger and retry semantics | Billing | Done | Duplicate + failure-retry tests |
+| Three event handlers with idempotent upserts | Billing | Done | Signed fixture tests for all 3 types |
+| Manual test-mode Checkout + CLI replay | Verification | Pending (local Stripe CLI/credentials absent) | Automated PROBE 3 & 4 recorded in `EVIDENCE.md` |
 
 Handoff note: the plan-sync tables are shared with tenancy. Billing writes them only through the handlers described here; metering reads them only through the tenant context.
 
@@ -121,3 +123,4 @@ Handoff note: the plan-sync tables are shared with tenancy. Billing writes them 
 - 2026-11-14: Tenants are never created from webhook data; an unresolvable event is ignored and alerted, preventing typo-created customers.
 - 2026-11-14: Deletion returns the tenant to `free` immediately with counters preserved, because the brief requires plan/status synchronization and no proration.
 - 2026-11-14: Out-of-order handling acknowledged as an open risk (Q9) rather than silently claiming ordering guarantees.
+- 2026-12-16: Checkout resolves or creates the Stripe customer without inserting into `subscriptions`, preserving `BILL-002` and `TEN-004` (Free tenant stays `active` until a verified webhook arrives). On `customer.subscription.deleted`, both `subscriptions.plan_code` and `tenants.plan_code` are set to `'free'` (with `status = 'canceled'`) so `COALESCE(s.plan_code, t.plan_code)` immediately reports Free limits per `BILL-011`.

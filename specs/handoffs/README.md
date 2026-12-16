@@ -1,6 +1,6 @@
 # Handoffs
 
-**Last updated:** 2026-11-14
+**Last updated:** 2026-12-16
 
 A handoff transfers context between sessions, agents or people.
 It is **not** a second source of truth: behavior lives in the owning feature spec, and a handoff that contradicts it is wrong by definition.
@@ -39,4 +39,6 @@ When a handoff's finding is accepted, record it in the owning spec and link back
 
 | Handoff | Date | Coverage | State |
 | --- | --- | --- | --- |
-| [Brief intake](2026-11-14-brief-intake.md) | 2026-11-14 | Converts the capstone brief into this spec system; phase 1 dispatch | Ready for platform engineer |
+| [Brief intake](2026-11-14-brief-intake.md) | 2026-11-14 | Converts the capstone brief into this spec system; phase 1 dispatch | Superseded by 2026-12-16 audit |
+| [Repository audit](2026-12-16-repo-audit.md) | 2026-12-16 | Full test & probe audit against capstone brief; reopens quota & reporting defects, scopes Phase 3 & submission gaps | Superseded by 2026-12-16 implementation complete |
+| [Implementation complete](2026-12-16-implementation-complete.md) | 2026-12-16 | All audit defects fixed, Phase 3 Stripe billing & submission pack implemented, 69/69 tests verified | Active |

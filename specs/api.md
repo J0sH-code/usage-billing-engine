@@ -1,7 +1,7 @@
 # API
 
-**Status:** `GET /health`, `POST /v1/usage` and `GET /v1/usage` implemented and verified 2026-11-22; the two Stripe billing routes remain not implemented.
-**Last updated:** 2026-11-22
+**Status:** All five routes (`GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe`) implemented and verified 2026-12-16 (`69/69` tests passing).
+**Last updated:** 2026-12-16
 
 Base URL locally: `http://localhost:3000`. JSON in, JSON out, `Content-Type: application/json`.
 All money fields are integer micro-dollars; all token quantities are non-negative integers; timestamps are ISO 8601 UTC.
@@ -21,7 +21,7 @@ Behavior is unchanged by this spec set.
 
 ## Routes and ownership
 
-`POST` and `GET /v1/usage` are implemented (see [`EVIDENCE.md`](../EVIDENCE.md)); the two billing routes remain not implemented and must not be described as available.
+All four `/v1` and `/webhooks` routes below are implemented and covered by `test/acceptance.test.js` and `test/billing.acceptance.test.js` (see [`EVIDENCE.md`](../EVIDENCE.md)).
 
 | Method | Path | Purpose | Owner |
 | --- | --- | --- | --- |

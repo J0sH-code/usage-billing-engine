@@ -1,7 +1,7 @@
 # Usage Metering & Billing Engine — specification system
 
-**Status:** Specification baseline written 2026-11-14 from the FlyRank capstone brief. Core metering, quota, pricing, reporting and tenancy implemented and verified 2026-11-22; Stripe billing remains not started.
-**Last updated:** 2026-11-22
+**Status:** All six core features implemented and verified 2026-12-16 (`69/69` `node:test` checks passing against PostgreSQL 18.4; submission pack files `README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example` present). Live Stripe CLI/Dashboard Checkout and Docker Desktop engine remain environment-unverified and are explicitly recorded in [`EVIDENCE.md`](../EVIDENCE.md).
+**Last updated:** 2026-12-16
 
 This directory is the authoritative description of what the service must do, what it does today, and how work is handed between humans and agents.
 Read it before changing behavior, schema, or contracts.
@@ -60,7 +60,7 @@ Open questions use `Q1`, `Q2` in chat and in the owning spec. Do not mix questio
 | [Metering](features/metering/spec.md) | `MET-*` | Billable ingestion, idempotency ledger, usage events | Done |
 | [Quota enforcement](features/quota-enforcement/spec.md) | `QTA-*` | Pre-flight quota checks, 429/402 responses, period counters | Done |
 | [Cost calculation](features/cost-calculation/spec.md) | `COST-*` | Pinned pricing, token rates, integer money math | Done |
-| [Stripe billing](features/stripe-billing/spec.md) | `BILL-*` | Checkout, signed webhooks, dedupe, plan sync | Not started |
+| [Stripe billing](features/stripe-billing/spec.md) | `BILL-*` | Checkout, signed webhooks, dedupe, plan sync | Done (automated; live CLI unrun) |
 | [Usage reporting](features/usage-reporting/spec.md) | `USG-*` | `GET /v1/usage`, totals, period-close job | Done |
 
 ## Folder map and use cases
@@ -92,6 +92,6 @@ Drafting, clarifying and designing may overlap; agreement is required for intend
 
 ## Current versus proposed
 
-`GET /health`, `POST /v1/usage` and `GET /v1/usage` are implemented and covered by the acceptance suite in `test/`; the results are recorded in [`EVIDENCE.md`](../EVIDENCE.md).
-The Stripe billing feature is **agreed pending** and has no code; it must not be described as working.
-Where the brief left a number or rule open, this spec set pins a value so parallel agents cannot diverge; those choices live in the owning spec and can be revised by editing one document.
+All five HTTP routes (`GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe`), migrations, seed, and `scripts/jobs/close-periods.js` are implemented and pass `69/69` tests in `test/` with `TEST_DATABASE_URL` set (see [`EVIDENCE.md`](../EVIDENCE.md) and [2026-12-16 completion handoff](handoffs/2026-12-16-implementation-complete.md)).
+The reopened defects from the 2026-12-16 audit (downgraded cross-quota `429`, `close-periods.js` missing `DISTINCT`/plan precedence/4s retry, layering in `tenant.js`/`usage.routes.js`, `BigInt` sum guard, migration checksum drift check, and test-runner helper discovery) are resolved and covered by regression tests.
+Live Stripe CLI / hosted Checkout UI and Docker build/compose remain unrun on this machine due to environment constraints and are named in [`EVIDENCE.md`](../EVIDENCE.md).

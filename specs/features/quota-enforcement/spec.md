@@ -1,8 +1,8 @@
 # Quota enforcement
 
-**Document status:** Agreed from the capstone brief 2026-11-14; implementation reconciled 2026-11-22.
+**Document status:** Agreed from the capstone brief 2026-11-14; implementation reconciled 2026-11-22; cross-quota downgrade fix verified 2026-12-16.
 **Delivery status:** Done.
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-16
 **Owner / reviewer:** Unassigned / unassigned.
 
 ## Purpose and scope
@@ -40,13 +40,13 @@ Implemented. `tenant_period_usage` is reserved by one conditional statement insi
 | Requirement | Observable acceptance condition | Implementation state | Verification evidence |
 | --- | --- | --- | --- |
 | QTA-001 | Rejected request leaves event count and counters unchanged | Verified | Rejection tests assert 0 new events and unchanged counters |
-| QTA-002 | 999 used → allowed; 1,000 used → `429` | Verified | Boundary test in `test/acceptance.test.js` |
+| QTA-002 | 999 used → allowed; 1,000 used → `429` | Verified | Boundary test in `test/acceptance.test.js` + 2026-12-16 6-way concurrent race (1×`201`, 5×`429`, counter `1000`) |
 | QTA-002 | Oversized token request rejected entirely | Verified | 99,000 + 2,500 → `429`, counter unchanged |
-| QTA-003 | `429` identifies quota and numbers; `Retry-After` positive | Verified | Boundary test asserts every detail field and the header |
-| QTA-004 | `past_due` yields `402`, not `429` | Verified | Past-due test |
+| QTA-003 | `429` identifies quota and numbers; `Retry-After` positive | Verified | Boundary + downgraded cross-quota regression tests assert every detail field and `Retry-After` |
+| QTA-004 | `past_due` yields `402`, not `429` | Verified | Past-due test + Stripe webhook `past_due` test |
 | QTA-005 | First instant of a month uses a fresh zeroed counter | Partially verified | Period unit tests + counter key `(tenant_id, period_start)`; no clock-injected request |
-| QTA-006 | Both messages state quota, numbers and reset time | Verified | Boundary and past-due assertions |
-| QTA-007 | Upgrade at 1,000/1,000 lets the next call through without reset | Verified | MET-007/QTA-007 test |
+| QTA-006 | Both messages state quota, numbers and reset time | Verified | Boundary, past-due, and downgraded cross-quota assertions |
+| QTA-007 | Upgrade at 1,000/1,000 lets the next call through without reset | Verified | Upgrade test (`MET-007/QTA-007`) + downgrade cross-quota regression test |
 | QTA-008 | Counters non-negative after a rejected oversized request | Verified | Counter assertion after rejection; schema `CHECK >= 0` |
 | QTA-009 | 2,500-token event consumes exactly 2,500 of 100,000 | Verified | Token example test |
 
@@ -59,12 +59,14 @@ Reservation statement (`src/repositories/usage.repository.js`):
 ```sql
 INSERT INTO tenant_period_usage (tenant_id, period_start, api_calls_used, tokens_used)
 SELECT $1, $2::date, $3::bigint, $4::bigint
-WHERE $3::bigint <= $5::bigint AND $4::bigint <= $6::bigint
+WHERE ($3::bigint = 0 OR $3::bigint <= $5::bigint)
+  AND ($4::bigint = 0 OR $4::bigint <= $6::bigint)
 ON CONFLICT (tenant_id, period_start) DO UPDATE
 SET api_calls_used = tenant_period_usage.api_calls_used + EXCLUDED.api_calls_used,
-    tokens_used = tenant_period_usage.tokens_used + EXCLUDED.tokens_used
-WHERE tenant_period_usage.api_calls_used + EXCLUDED.api_calls_used <= $5::bigint
-  AND tenant_period_usage.tokens_used + EXCLUDED.tokens_used <= $6::bigint
+    tokens_used = tenant_period_usage.tokens_used + EXCLUDED.tokens_used,
+    updated_at = now()
+WHERE (EXCLUDED.api_calls_used = 0 OR tenant_period_usage.api_calls_used + EXCLUDED.api_calls_used <= $5::bigint)
+  AND (EXCLUDED.tokens_used = 0 OR tenant_period_usage.tokens_used + EXCLUDED.tokens_used <= $6::bigint)
 RETURNING api_calls_used, tokens_used;
 ```
 
@@ -89,3 +91,4 @@ Returned row = allowed. No row = rejection; the service reads the counter to exp
 - 2026-11-14: Oversized requests are rejected rather than partially fulfilled.
 - 2026-11-14: Plan changes affect the current period with no proration.
 - 2026-11-22: The new-row branch of the reservation also carries the limit predicate, so a downgraded tenant cannot over-consume by creating the first counter row.
+- 2026-12-16: Fixed the cross-quota downgrade bug in `reserveQuota` (guarding each predicate with `delta = 0 OR ...`) and `quotaRejection` (selecting `quotaType` from the requested dimension), and added regression tests covering both downgrade directions and a 6-way concurrent 999/1,000 race.

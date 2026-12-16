@@ -1,0 +1,52 @@
+name: usage-billing-engine
+track: backend
+capstone: usage-metering-billing-engine
+stack:
+  language: javascript
+  runtime: node-20+
+  framework: express
+  database: postgresql-16+
+
+run: npm start
+migrate: npm run migrate
+seed: npm run seed
+test: npm test
+background_job: npm run job:close-periods
+base_url: http://localhost:3000
+
+demo_tenants:
+  free: "11111111-1111-4111-8111-111111111111"
+  pro: "22222222-2222-4222-8222-222222222222"
+
+endpoints:
+  health:
+    method: GET
+    path: /health
+  meter_usage:
+    method: POST
+    path: /v1/usage
+    headers:
+      - X-Tenant-Id
+      - Idempotency-Key
+  read_usage:
+    method: GET
+    path: /v1/usage
+    headers:
+      - X-Tenant-Id
+  billing_checkout:
+    method: POST
+    path: /v1/billing/checkout
+    headers:
+      - X-Tenant-Id
+  stripe_webhook:
+    method: POST
+    path: /webhooks/stripe
+    headers:
+      - Stripe-Signature
+    raw_body: true
+
+quota_boundary:
+  rule: inclusive
+  formula: "used + requested <= limit"
+  exhausted_status: 429
+  unentitled_status: 402

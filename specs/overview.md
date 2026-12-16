@@ -1,7 +1,7 @@
 # System overview
 
-**Status:** Scope agreed from the capstone brief 2026-11-14; no behavior implemented beyond `GET /health`.
-**Last updated:** 2026-11-14
+**Status:** All six core features implemented and verified 2026-12-16 (`69/69` tests passing); submission pack complete. Live Stripe CLI and Docker engine verification remain environment-pending.
+**Last updated:** 2026-12-16
 
 ## Purpose
 
@@ -81,7 +81,7 @@ The capstone submission additionally requires `README.md`, `capstone.yaml`, `EVI
 
 ## Verified current state
 
-The repository currently contains an Express scaffold: `src/app.js` mounts `GET /health`, `src/config/database.js` exposes a `pg` pool, and `src/config/env.js` reads `NODE_ENV`, `PORT` and `DATABASE_URL`.
-There is no schema, migration runner, test script, seed, Stripe dependency, or business endpoint.
-The health endpoint reports `database: "down"` with `503` when PostgreSQL is unreachable and `"not_configured"` when `DATABASE_URL` is absent.
-See [architecture](architecture.md) for scaffold gaps that must be fixed before feature work.
+Verified on 2026-12-16 against local PostgreSQL 18.4 (`127.0.0.1:5433`; see [`EVIDENCE.md`](../EVIDENCE.md) and [2026-12-16 completion handoff](handoffs/2026-12-16-implementation-complete.md)):
+
+- **Implemented and passing (`69/69` tests with DB; `34 pass / 35 skipped` unit-only):** `GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe` (raw-body HMAC verification before `express.json()`), `BILL-008` startup `sk_live_` refusal, ordered SQL migrations with checksum drift detection, idempotent seed, `BigInt` micro-dollar pricing, `scripts/jobs/close-periods.js` (with `DISTINCT`, `TEN-006` plan resolution, 3 backoff retries, and fault-injected failure alerts), and full Layer 1 submission pack (`README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`).
+- **Not verified in this environment:** Docker Desktop Linux engine was stopped (so `docker build` / `docker compose up` were not executed); live Stripe CLI / hosted Checkout UI was not run (no Stripe credentials/CLI installed locally; Stripe SDK HMAC verification and all webhook handlers are verified in `test/billing.acceptance.test.js`); `COST-005` runtime rate-change and `USG-003` concurrent read/write races were reviewed by design only.

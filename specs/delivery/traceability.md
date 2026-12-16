@@ -1,38 +1,38 @@
 # Traceability: capstone brief → requirements → evidence
 
-**Status:** Rebuilt 2026-11-22 from the acceptance run. Core metering, quota, pricing, reporting and tenancy are verified; Stripe billing and the remaining submission artifacts are not started. Evidence lives in [`EVIDENCE.md`](../../EVIDENCE.md).
-**Last updated:** 2026-11-22
+**Status:** Updated 2026-12-16 after full implementation and `69/69` passing acceptance/unit run (see [`EVIDENCE.md`](../../EVIDENCE.md) and [2026-12-16 completion handoff](../handoffs/2026-12-16-implementation-complete.md)). All core requirements and submission pack files are implemented; live Stripe CLI and Docker engine execution remain environment-unverified and explicitly noted.
+**Last updated:** 2026-12-16
 
 This table exists so a reviewer — human or agent — can move from a brief promise to the requirement that owns it and the artifact that proves it.
 When a row changes state, change it here and in the owning spec in the same edit.
 
 ## Brief Section 6 requirements
 
-| Brief requirement | Requirement IDs | Probe / check | Evidence entry |
-| --- | --- | --- | --- |
-| A billable action creates exactly one usage event, deduplicated by idempotency key | MET-001…010 | PROBE 1 + concurrency test | `MET-002`, `PROBE-1` |
-| Proof that double counting cannot happen | MET-002, MET-007, ADR-0002 | Duplicate transcript + row count | `MET-002` |
-| Quota is checked before use; over-limit requests are rejected | QTA-001, QTA-002 | PROBE 2 | `PROBE-2` |
-| Correct `429` / `402` with an explanatory message | QTA-003…006, ADR-0004 | Boundary + `past_due` transcript | `QTA-003`, `QTA-004` |
-| Monthly usage rolls up into a cost per tenant | USG-001, USG-007, COST-006 | `GET /v1/usage` two-event total | `USG-007` |
-| AI token pricing handles cached input, reasoning and output correctly | COST-003, COST-004, COST-007 | PROBE 5 | `PROBE-5` |
-| Pricing constants pinned in config, with proof of totals | COST-002, COST-007 | Worked example test | `COST-007` |
-| Subscription checkout works end to end in Stripe test mode | BILL-001…005 | PROBE 3 | `PROBE-3` |
-| Webhooks verify signatures, ignore duplicates, update plan/status | BILL-003…007 | PROBE 4 | `PROBE-4` |
-| Database includes tenants, plans, subscriptions, usage events; data isolated per tenant | TEN-001…006, PLAT-004 | Schema inspection + isolation test | `TEN-002` |
-| README, architecture diagram, setup instructions, required files | PLAT-010 | Clean-machine run | `PLAT-010` |
+| Brief requirement | Requirement IDs | Probe / check | Evidence entry | State (2026-12-16) |
+| --- | --- | --- | --- | --- |
+| A billable action creates exactly one usage event, deduplicated by idempotency key | MET-001…010 | PROBE 1 + concurrency test | `MET-002`, `PROBE-1` | **Verified** (sequential, 6-way concurrent, post-upgrade replay) |
+| Proof that double counting cannot happen | MET-002, MET-007, ADR-0002 | Duplicate transcript + row count | `MET-002` | **Verified** |
+| Quota is checked before use; over-limit requests are rejected | QTA-001, QTA-002 | PROBE 2 + 6-way 999/1000 race | `PROBE-2` | **Verified** (normal, concurrent 999/1,000 race, and downgraded cross-quota fix all pass) |
+| Correct `429` / `402` with an explanatory message | QTA-003…006, ADR-0004 | Boundary + `past_due` + downgrade tests | `QTA-003`, `QTA-004` | **Verified** |
+| Monthly usage rolls up into a cost per tenant | USG-001, USG-007, COST-006 | `GET /v1/usage` two-event total | `USG-007` | **Verified** (`BigInt` + `toSafeInteger` sum guard in place) |
+| AI token pricing handles cached input, reasoning and output correctly | COST-003, COST-004, COST-007 | PROBE 5 | `PROBE-5` | **Verified** |
+| Pricing constants pinned in config, with proof of totals | COST-002, COST-007 | Worked example test | `COST-007` | **Verified** |
+| Subscription checkout works end to end in Stripe test mode | BILL-001…005 | PROBE 3 | `PROBE-3` | **Verified (automated)** (mocked Checkout API + real SDK HMAC webhook; live CLI unrun) |
+| Webhooks verify signatures, ignore duplicates, update plan/status | BILL-003…007 | PROBE 4 | `PROBE-4` | **Verified (automated)** (real Stripe SDK HMAC on raw body; `BILL-008` startup guard verified) |
+| Database includes tenants, plans, subscriptions, usage events; data isolated per tenant | TEN-001…006, PLAT-004 | Schema inspection + isolation test | `TEN-002` | **Verified** |
+| README, architecture diagram, setup instructions, required files | PLAT-010 | Clean-machine run + submission pack | `PLAT-010` | **Verified (native PG)** (`README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example` present; Docker unrun locally) |
 
 ## Shared track requirements (brief Section 12)
 
-| # | Requirement | Requirement IDs | Verification |
-| --- | --- | --- | --- |
-| 1 | Layered architecture: data / logic / HTTP separated | PLAT-001 | Review of imports and SQL placement |
-| 2 | Validation at the boundary; bad input → clean 4xx, never 500 | PLAT-002, MET-006 | Invalid-body table test |
-| 3 | At least one background job with retries and failure alert | PLAT-003, USG-004 | Double-run and injected-failure test |
-| 4 | Real persistence: migrations, right indexes, isolated tenants | PLAT-004, TEN-002 | Migrate-twice + isolation test |
-| 5 | Idempotency where it matters | PLAT-005, MET-002 | PROBE 1 |
-| 6 | Secrets clean: env only, never logged or committed | PLAT-006 | `git grep` + log review |
-| 7 | Cost tracked per call, attributed, with a budget guard | PLAT-007, COST-005, QTA-001 | Pricing and quota checks |
+| # | Requirement | Requirement IDs | Verification | State (2026-12-16) |
+| --- | --- | --- | --- | --- |
+| 1 | Layered architecture: data / logic / HTTP separated | PLAT-001 | Review of imports and SQL placement | **Verified** (`tenant.repository.js` and `usage.controller.js` extracted; routes have no SQL, services have no `req`/`res`) |
+| 2 | Validation at the boundary; bad input → clean 4xx, never 500 | PLAT-002, MET-006 | Invalid-body + malformed-JSON + checkout tests | **Verified** (`400`/`422` confirmed across usage and billing endpoints) |
+| 3 | At least one background job with retries and failure alert | PLAT-003, USG-004 | Double-run, multi-event & fault-injected failure test | **Verified** (`DISTINCT`, `TEN-006` plan resolution, 3 backoff retries / 4 attempts, structured alert JSON tested) |
+| 4 | Real persistence: migrations, right indexes, isolated tenants | PLAT-004, TEN-002 | Migrate-twice (with checksum drift guard) + isolation test | **Verified** |
+| 5 | Idempotency where it matters | PLAT-005, MET-002, BILL-004 | PROBE 1 + PROBE 4 | **Verified** (metering unique-constraint ledger + `stripe_events` event-ID dedupe both pass) |
+| 6 | Secrets clean: env only, never logged or committed | PLAT-006, BILL-008 | `git grep` + `sk_live_` startup refusal test | **Verified** |
+| 7 | Cost tracked per call, attributed, with a budget guard | PLAT-007, COST-005, QTA-001 | Pricing and quota checks | **Verified** |
 
 ## Brief acceptance probes
 
@@ -48,10 +48,10 @@ When a row changes state, change it here and in the owning spec in the same edit
 
 | Brief phase | Spec phase | Gate evidence |
 | --- | --- | --- |
-| 1 Design | 1 | Passed 2026-11-22: specs committed; migrations apply twice; seed is idempotent; health is `up`; `npm test` runs |
-| 2 Core billing logic | 2 | Passed 2026-11-22: PROBE 1 and PROBE 2 transcripts in `EVIDENCE.md`; `npm test` 50/50 |
-| 3 Stripe integration | 3 | Not started: PROBE 3 and PROBE 4 blocked, no billing code |
-| 4 Cost and finalization | 4 | Partial 2026-11-22: PROBE 5 passes and totals match; README and evidence complete; Stripe-dependent items and `capstone.yaml`/`BUILDLOG.md` outstanding |
+| 1 Design | 1 | **Passed 2026-12-16**: specs committed, migrations (with checksum drift check) & seed idempotent, health `up`, `capstone.yaml` present, `npm test` runs cleanly; Docker engine stopped on this host |
+| 2 Core billing logic | 2 | **Passed 2026-12-16**: PROBE 1, PROBE 2, 6-way concurrent 999/1,000 race, downgraded cross-quota fix, post-upgrade replay & layering fixes all pass |
+| 3 Stripe integration | 3 | **Passed (automated) 2026-12-16**: `BILL-001`…`BILL-012`, `BILL-008` startup refusal, real SDK raw-body HMAC verification, PROBE 3 & PROBE 4 pass in `test/billing.acceptance.test.js`; live Stripe CLI unrun locally |
+| 4 Cost and finalization | 4 | **Passed (automated) 2026-12-16**: PROBE 5 passes on live server; `close-periods.js` fixed & fault-tested; `69/69` tests pass; all 5 required submission files present |
 
 ## Scope guardrails from the brief
 
@@ -70,11 +70,11 @@ When a row changes state, change it here and in the owning spec in the same edit
 
 | File | Owning spec | State |
 | --- | --- | --- |
-| `README.md` | [overview](../overview.md), Phase 4 tasks | Rewritten 2026-11-22 with architecture, setup, boundary rule and limitations |
-| `capstone.yaml` | [delivery plan](plan.md#artifact-checklist-for-submission) | Missing |
-| `EVIDENCE.md` | [capture-evidence](../skills/capture-evidence.md) | Present 2026-11-22; one entry per requirement, with unverified areas named |
-| `BUILDLOG.md` | [delivery plan](plan.md#artifact-checklist-for-submission) | Missing |
-| `.env.example` | PLAT-006 | Complete placeholders for database, Stripe and app origin |
+| `README.md` | [overview](../overview.md), Phase 4 tasks | Present & reconciled 2026-12-16 (architecture, setup, Stripe endpoints, boundary rule, honest limitations) |
+| `capstone.yaml` | [delivery plan](plan.md#artifact-checklist-for-submission) | Present (created 2026-12-16 with `run`, `migrate`, `seed`, `test`, `base_url`, and probe endpoints) |
+| `EVIDENCE.md` | [capture-evidence](../skills/capture-evidence.md) | Present & updated 2026-12-16 (`69/69` full, `34/35` unit-only, all requirements & probes, explicit Not Verified list) |
+| `BUILDLOG.md` | [delivery plan](plan.md#artifact-checklist-for-submission) | Present (created 2026-12-16 with honest AI-usage & bug-fix log) |
+| `.env.example` | PLAT-006 | Present; complete placeholders for database, Stripe and app origin |
 
 ## Maintenance rule
 
