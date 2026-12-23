@@ -2,7 +2,7 @@
 
 **Document status:** Agreed from the capstone brief 2026-11-14; constants pinned and implementation reconciled 2026-11-22.
 **Delivery status:** Done.
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-23
 **Owner / reviewer:** Unassigned / unassigned.
 
 ## Purpose and scope
@@ -42,7 +42,7 @@ Amounts are stored on the event; reporting sums stored amounts in SQL.
 | COST-002 | Rates exist in exactly one module | Verified | `grep` finds no rate literals outside `src/config/pricing.js` |
 | COST-003 | Cached input 25% of input; reasoning equals output | Verified | Unit tests |
 | COST-004 | `halfUp(1 × 1,250,000 / 1M) = 1`; `halfUp(500,000 × 312,500 / 1M) = 156,250` | Verified | Unit tests |
-| COST-005 | Changing a rate leaves stored amounts unchanged | Not exercised | Stored amounts are never recomputed by any read path (reviewed) |
+| COST-005 | Changing a rate leaves stored amounts unchanged | Verified | `test/acceptance.test.js` confirms historical `2025-01-v0` (`9,999 µ$`) + current `2026-11-v1` (`200 µ$`) sum verbatim to `10,199 µ$` without re-pricing |
 | COST-006 | `GET /v1/usage` total equals the sum of two events | Verified | `6950 = 200 + 6750`, and equals the SQL sum |
 | COST-007 | Published example prices at 6,750 µ$ | Verified | Unit test + live transcript |
 | COST-008 | Total equals metered amounts only | Verified | Reporting test |

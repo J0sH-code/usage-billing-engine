@@ -2,7 +2,7 @@
 
 **Document status:** Agreed from the capstone brief 2026-11-14; implementation reconciled 2026-11-22; period-close fixes and fault-injection test verified 2026-12-16.
 **Delivery status:** Done.
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-23
 **Owner / reviewer:** Unassigned / unassigned.
 
 ## Purpose and scope
@@ -41,9 +41,9 @@ Implemented in `src/services/usage-reporting.js` (one aggregate query) and `scri
 | --- | --- | --- | --- |
 | USG-001 | Response contains plan, status, period, both blocks, total, currency, `pricingVersion`, `asOf` | Verified | Reporting test + live transcript |
 | USG-002 | Rejected request changes no field; repeated reads identical between writes | Verified | Read path performs no writes; rejection tests |
-| USG-003 | Concurrent ingestion cannot mix counter and amount snapshots | Not exercised | Single aggregate statement (reviewed) |
+| USG-003 | Concurrent ingestion cannot mix counter and amount snapshots | Verified | `test/acceptance.test.js` 10-write vs 10-read race confirms every read snapshot preserves `amountMicros === used * 200` |
 | USG-004 | Job twice → one snapshot; injected failure exits non-zero and alerts | Verified | Double-run, multi-event dedupe (`DISTINCT`), `TEN-006` plan resolution, and fault-injected 4-attempt / 3-backoff-delay alert test all pass in `test/acceptance.test.js` |
-| USG-005 | At `2026-12-01T00:00:00Z` the response reports zero usage and December bounds | Partially verified | Period unit tests; no clock-injected request |
+| USG-005 | At `2026-12-01T00:00:00Z` the response reports zero usage and December bounds | Verified | Period unit tests + clock-injected HTTP rollover test in `test/acceptance.test.js` |
 | USG-006 | `?period=` is rejected or ignored, not honored | Verified | Returns the current period |
 | USG-007 | 200 µ$ call + 6,750 µ$ token event → `totalAmountMicros = 6950` | Verified | Reporting test + SQL sum comparison |
 | USG-008 | Query plan uses the composite index; no per-event rows fetched | Verified | `EXPLAIN` shows `Index Scan using idx_usage_events_tenant_period` |

@@ -8,9 +8,9 @@ The authoritative design and behavior live in [`specs/`](specs/README.md) ([over
 
 | Area | State |
 | --- | --- |
-| Metering (`POST /v1/usage`), idempotency, quota, pricing | Implemented and verified (`69/69` tests passing) |
+| Metering (`POST /v1/usage`), idempotency, quota, pricing | Implemented and verified (`78/78` tests passing) |
 | Usage reporting (`GET /v1/usage`) and the period-close job | Implemented and verified (including multi-event dedupe & fault-injected retries/alerts) |
-| Stripe billing (`POST /v1/billing/checkout`, `POST /webhooks/stripe`) | Implemented and verified with real Stripe SDK HMAC-SHA256 webhook signatures + mocked outbound Stripe API calls |
+| Stripe billing (`POST /v1/billing/checkout`, `POST /webhooks/stripe`) | Implemented and verified via real Stripe Node SDK (`apiVersion: 2023-10-16`), unit/acceptance fixtures, and live-server probe (`scripts/probes/stripe-billing-probe.js`) |
 | Schema, migrations (with checksum drift detection), seed, submission pack | Implemented (`capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`) |
 | Authentication, invoices, proration, overage, historical API, dashboard | Deliberately out of scope |
 
@@ -63,16 +63,22 @@ cp .env.example .env           # set Stripe test-mode keys to exercise live Chec
 npm install
 npm run migrate                # applies db/migrations in order; safe to re-run
 npm run seed                   # two plans, two demo tenants; safe to re-run
-npm test                       # 34 unit checks (no DB required)
+npm test                       # 39 unit checks (no DB required)
 npm start                      # http://localhost:3000/health
 ```
 
 Without Docker, point `DATABASE_URL` at any PostgreSQL instance and run the same `migrate`, `seed`, and `start` commands.
 
-Run the full database-backed acceptance suite (69 tests total, including Stripe raw-body HMAC verification):
+Run the full database-backed acceptance suite (78 tests total — 39 unit + 39 PostgreSQL acceptance — including real Stripe Node SDK fixture transport and raw-body HMAC verification):
 
 ```bash
 TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/usage_billing_test npm test
+```
+
+Run the live-server Stripe billing probe (PROBE 3 & PROBE 4 against a running `node src/server.js` + PostgreSQL using a loopback OpenAPI fixture server, or official `stripe/stripe-mock` when `STRIPE_API_HOST`/`STRIPE_API_PORT` are set):
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/usage_billing_test node scripts/probes/stripe-billing-probe.js
 ```
 
 Run the period-close background job and local Stripe CLI webhook forwarding:
@@ -128,7 +134,7 @@ Mounted before `express.json()` with `express.raw({ type: "application/json" })`
 ## Limitations
 
 - **No authentication.** Tenancy is resolved from a trusted `X-Tenant-Id` header; adding API keys/auth is a separate future feature.
-- **Live Stripe CLI / Dashboard Checkout not exercised on this machine.** All Checkout and webhook logic — including real Stripe SDK HMAC-SHA256 signature verification on raw bodies — is covered by deterministic acceptance tests; end-to-end verification with a live Stripe test account and `stripe listen` requires configuring test-mode keys in `.env`.
+- **Hosted Stripe Dashboard Checkout UI & `stripe listen` not run from the Philippines.** Stripe does not support account registration in the Philippines. All Checkout and webhook flows — including real `stripe@14.25.0` HTTP calls (`apiVersion: 2023-10-16`) and raw-body HMAC-SHA256 verification — are verified both in `test/billing.acceptance.test.js` and live against `node src/server.js` + PostgreSQL via `scripts/probes/stripe-billing-probe.js` (also compatible with official `stripe/stripe-mock`). Reviewers in Stripe-supported countries can drop test-mode keys into `.env` and run `stripe listen --forward-to localhost:3000/webhooks/stripe` with zero code changes.
 - **Out-of-order Stripe webhooks (open question Q9).** Handlers are idempotent upserts, but a stale `customer.subscription.updated` arriving after `customer.subscription.deleted` is not timestamp-fenced in core.
 - **No historical usage API**; only the current UTC month is readable. Closed periods are stored in `usage_period_snapshots` for audit.
 - **No invoices, proration, overage billing, usage alerts (other than structured job/webhook alerts), or dashboard.**

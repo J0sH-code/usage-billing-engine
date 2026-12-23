@@ -2,7 +2,7 @@
 
 **Document status:** Agreed from the capstone brief 2026-11-14; implementation reconciled 2026-11-22; cross-quota downgrade fix verified 2026-12-16.
 **Delivery status:** Done.
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-23
 **Owner / reviewer:** Unassigned / unassigned.
 
 ## Purpose and scope
@@ -44,7 +44,7 @@ Implemented. `tenant_period_usage` is reserved by one conditional statement insi
 | QTA-002 | Oversized token request rejected entirely | Verified | 99,000 + 2,500 → `429`, counter unchanged |
 | QTA-003 | `429` identifies quota and numbers; `Retry-After` positive | Verified | Boundary + downgraded cross-quota regression tests assert every detail field and `Retry-After` |
 | QTA-004 | `past_due` yields `402`, not `429` | Verified | Past-due test + Stripe webhook `past_due` test |
-| QTA-005 | First instant of a month uses a fresh zeroed counter | Partially verified | Period unit tests + counter key `(tenant_id, period_start)`; no clock-injected request |
+| QTA-005 | First instant of a month uses a fresh zeroed counter | Verified | Period unit tests + clock-injected HTTP rollover test in `test/acceptance.test.js` (`2026-11-30T23:59:59Z` → `2026-12-01T00:00:00Z`, November row untouched at `1,000`) |
 | QTA-006 | Both messages state quota, numbers and reset time | Verified | Boundary, past-due, and downgraded cross-quota assertions |
 | QTA-007 | Upgrade at 1,000/1,000 lets the next call through without reset | Verified | Upgrade test (`MET-007/QTA-007`) + downgrade cross-quota regression test |
 | QTA-008 | Counters non-negative after a rejected oversized request | Verified | Counter assertion after rejection; schema `CHECK >= 0` |

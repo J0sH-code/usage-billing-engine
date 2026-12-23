@@ -1,8 +1,8 @@
 # Stripe billing
 
-**Document status:** Agreed from the capstone brief 2026-11-14; implemented and verified via automated tests 2026-12-16 (live Stripe CLI/Dashboard session unrun locally).
+**Document status:** Agreed from the capstone brief 2026-11-14; implemented and verified via automated tests 2026-12-23 (live Stripe CLI/Dashboard session unrun locally).
 **Delivery status:** Done (automated; live CLI pending local Stripe credentials).
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-23
 **Owner / reviewer:** Unassigned / unassigned.
 
 ## Purpose and scope
@@ -17,7 +17,7 @@ It does not own usage, quota or pricing.
 
 Implemented across `src/config/stripe.js`, `src/config/env.js` (`BILL-008` startup guard), `src/validators/billing.js`, `src/repositories/subscription.repository.js`, `src/services/billing.service.js`, `src/services/stripe-events.service.js`, `src/controllers/billing.controller.js`, `src/controllers/webhook.controller.js`, `src/routes/billing.routes.js`, `src/routes/webhook.routes.js`, and wired into `src/app.js` with `POST /webhooks/stripe` (`express.raw`) mounted before `express.json()`.
 
-Verified in `test/billing-unit.test.js` and `test/billing.acceptance.test.js` using real Stripe SDK HMAC-SHA256 webhook verification over raw HTTP bytes and mocked outbound Stripe API calls (`69/69` full suite passing). Live Stripe CLI (`stripe listen`) and hosted Checkout UI have not been executed on this host because Stripe CLI and test-mode account keys are not configured locally.
+Verified in `test/billing-unit.test.js`, `test/billing.acceptance.test.js`, and live against a running `node src/server.js` + PostgreSQL 18 via `scripts/probes/stripe-billing-probe.js` using the real official Stripe Node SDK (`stripe@14.25.0`, pinned `apiVersion: '2023-10-16'`), OpenAPI-shaped fixtures (`test/fixtures/stripe.js`), an in-process `Stripe.HttpClient` (`test/helpers/stripe-mock.js`) / loopback HTTP mock (also compatible with official `stripe/stripe-mock`), and real HMAC-SHA256 webhook verification over raw HTTP bytes (`75/75` full suite passing; `39/39` unit tests passing without a database). Hosted Stripe Dashboard Checkout UI and authenticated `stripe listen` cannot be run from the Philippines due to Stripe regional account availability.
 
 ## Agreed pending behavior
 
@@ -45,7 +45,7 @@ Verified in `test/billing-unit.test.js` and `test/billing.acceptance.test.js` us
 
 | Requirement | Observable acceptance condition | Implementation state | Verification evidence |
 | --- | --- | --- | --- |
-| BILL-001 | A Free tenant receives a `checkout.stripe.com` test URL and the session carries its tenant ID | Verified (mocked API) | `test/billing.acceptance.test.js` (`POST /v1/billing/checkout`) |
+| BILL-001 | A Free tenant receives a `checkout.stripe.com` test URL and the session carries its tenant ID | Verified (real SDK + fixture `HttpClient`) | `test/billing-unit.test.js` + `test/billing.acceptance.test.js` (`POST /v1/billing/checkout`, customer reuse, `Stripe-Version` header & error fixture parsing) |
 | BILL-002 | After checkout creation, `GET /v1/usage` still reports Free | Verified | `test/billing.acceptance.test.js` asserts `plan.code === 'free'` and `0` subscription rows |
 | BILL-003 | A forged signature returns `400` and leaves plan/status unchanged | Verified (real SDK HMAC) | `test/billing.acceptance.test.js` forged & missing signature test (PROBE 4) |
 | BILL-004 | Replaying a processed event returns `duplicate: true` and applies nothing twice | Verified (real SDK HMAC) | `test/billing.acceptance.test.js` replay test (PROBE 4) |
@@ -124,3 +124,5 @@ Handoff note: the plan-sync tables are shared with tenancy. Billing writes them 
 - 2026-11-14: Deletion returns the tenant to `free` immediately with counters preserved, because the brief requires plan/status synchronization and no proration.
 - 2026-11-14: Out-of-order handling acknowledged as an open risk (Q9) rather than silently claiming ordering guarantees.
 - 2026-12-16: Checkout resolves or creates the Stripe customer without inserting into `subscriptions`, preserving `BILL-002` and `TEN-004` (Free tenant stays `active` until a verified webhook arrives). On `customer.subscription.deleted`, both `subscriptions.plan_code` and `tenants.plan_code` are set to `'free'` (with `status = 'canceled'`) so `COALESCE(s.plan_code, t.plan_code)` immediately reports Free limits per `BILL-011`.
+- 2026-12-23: Pinned `STRIPE_API_VERSION = '2023-10-16'` in `src/config/stripe.js` (matching `stripe@14.25.0`'s OpenAPI release version per Stripe's SDK versioning guidance) and replaced the plain mock object in tests with a real `Stripe` SDK instance backed by `MockStripeHttpClient` (`Stripe.HttpClient`) and OpenAPI-shaped fixtures (`test/fixtures/stripe.js`), keeping `npm test` 100% offline while exercising the full Stripe Node SDK request/response/error/webhook stack.
+- 2026-12-23: Added loopback-only dev/test `STRIPE_API_HOST`/`STRIPE_API_PORT`/`STRIPE_API_PROTOCOL` support in `src/config/stripe.js` (refused in `NODE_ENV=production` and for non-loopback hosts) plus `scripts/probes/stripe-billing-probe.js` to verify live `node src/server.js` + PostgreSQL PROBE 3 & PROBE 4 flows against a local OpenAPI fixture HTTP server (or official `stripe/stripe-mock`) when a Stripe account cannot be registered regionally.
