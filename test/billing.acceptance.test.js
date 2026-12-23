@@ -3,19 +3,19 @@
 /**
  * Stripe billing & webhook acceptance tests (BILL-001 … BILL-012, PROBE 3 & 4).
  *
- * Uses the real Stripe SDK HMAC-SHA256 webhook signature generation and
- * verification (`stripe.webhooks.generateTestHeaderString` + `constructEvent`)
- * against the real raw-body HTTP route, while mocking only outbound network
- * Stripe API calls (customers/checkout/subscriptions) so `npm test` needs no
- * internet access.
+ * Uses the real official Stripe Node SDK (`stripe`) configured with pinned
+ * API version `2023-10-16` and an in-process `Stripe.HttpClient` transport
+ * backed by OpenAPI-shaped test fixtures, plus real HMAC-SHA256 webhook
+ * signature generation and verification over raw HTTP bytes. Zero network calls.
  */
 
 const assert = require('node:assert/strict');
 const { test, before, after, beforeEach, afterEach } = require('node:test');
-const Stripe = require('stripe');
 
 const helpers = require('./helpers/database');
 const httpHelpers = require('./helpers/http');
+const stripeFixtures = require('./fixtures/stripe');
+const { createMockStripeHarness } = require('./helpers/stripe-mock');
 
 const enabled = helpers.enabled();
 
@@ -30,58 +30,25 @@ const stripeEventsService = require('../src/services/stripe-events.service');
 
 const FREE = helpers.FREE_TENANT_ID;
 const PRO = helpers.PRO_TENANT_ID;
-const TEST_WEBHOOK_SECRET = 'whsec_test-local';
-const TEST_PRICE_PRO = 'price_test_pro_monthly';
-
-const realStripe = new Stripe('sk_test_local-mock');
 
 let server;
 let pool;
-let checkoutCalls;
-let customerCreateCalls;
+let harness;
 
-function createMockStripeClient() {
-  checkoutCalls = [];
-  customerCreateCalls = [];
-  return {
-    webhooks: realStripe.webhooks,
-    customers: {
-      list: async () => ({ data: [] }),
-      create: async (params) => {
-        customerCreateCalls.push(params);
-        return { id: 'cus_test_created_0001' };
-      }
-    },
-    checkout: {
-      sessions: {
-        create: async (params) => {
-          checkoutCalls.push(params);
-          return {
-            id: 'cs_test_session_0001',
-            url: 'https://checkout.stripe.com/c/pay/cs_test_session_0001',
-            expires_at: Math.floor(Date.now() / 1000) + 3600
-          };
-        }
-      }
-    },
-    subscriptions: {
-      retrieve: async (id) => ({
-        id,
-        status: 'active',
-        cancel_at_period_end: false,
-        current_period_start: 1793491200,
-        current_period_end: 1796083200,
-        items: { data: [{ price: { id: TEST_PRICE_PRO } }] }
-      })
-    }
-  };
+function installStripeHarness(options = {}) {
+  harness = createMockStripeHarness(options);
+  stripeConfig.setStripeTestOverrides({
+    secretKey: harness.secretKey,
+    httpClient: harness.httpClient,
+    webhookSecret: harness.webhookSecret,
+    priceIdPro: harness.priceIdPro
+  });
+  return harness;
 }
 
-function sendSignedWebhook(eventObj, { secret = TEST_WEBHOOK_SECRET, signatureOverride } = {}) {
-  const payload = JSON.stringify(eventObj);
-  const signature = signatureOverride !== undefined
-    ? signatureOverride
-    : realStripe.webhooks.generateTestHeaderString({ payload, secret });
+function sendSignedWebhook(eventObj, { secret = harness.webhookSecret, signatureOverride } = {}) {
+  const { payload, signature: generatedSig } = harness.signWebhookPayload(eventObj, { secret });
+  const signature = signatureOverride !== undefined ? signatureOverride : generatedSig;
 
   const headers = {};
   if (signature !== null) {
@@ -118,20 +85,16 @@ after(async () => {
   if (!enabled) return;
   stripeConfig.resetStripeTestOverrides();
   stripeEventsService.resetWebhookTestHook();
-  await httpHelpers.stopServer(server);
-  await pool.end();
-  await appPool.end();
+  if (server) await httpHelpers.stopServer(server);
+  if (pool) await pool.end();
+  if (appPool) await appPool.end();
 });
 
 beforeEach(async () => {
   if (!enabled) return;
   await helpers.resetUsageState(pool);
   stripeEventsService.resetWebhookTestHook();
-  stripeConfig.setStripeTestOverrides({
-    client: createMockStripeClient(),
-    webhookSecret: TEST_WEBHOOK_SECRET,
-    priceIdPro: TEST_PRICE_PRO
-  });
+  installStripeHarness();
 });
 
 afterEach(() => {
@@ -152,9 +115,11 @@ test('BILL-010: missing Stripe config returns 503 on checkout and webhook withou
   });
   assert.equal(checkout.status, 503);
   assert.equal(checkout.json.error.code, 'billing_not_configured');
-  assert.equal(checkoutCalls.length, 0);
+  assert.equal(harness.httpClient.requests.length, 0);
 
-  const webhook = await sendSignedWebhook({ id: 'evt_unconfigured_1', type: 'checkout.session.completed', data: { object: {} } });
+  const webhook = await sendSignedWebhook(
+    stripeFixtures.checkoutCompletedEvent({ eventId: 'evt_unconfigured_1', tenantId: FREE })
+  );
   assert.equal(webhook.status, 503);
   assert.equal(webhook.json.error.code, 'billing_not_configured');
 });
@@ -170,10 +135,10 @@ test('BILL-009: external redirect URL returns 400 before any Stripe call', { ski
   });
   assert.equal(res.status, 400);
   assert.equal(res.json.error.code, 'invalid_redirect_url');
-  assert.equal(checkoutCalls.length, 0);
+  assert.equal(harness.httpClient.requests.length, 0);
 });
 
-test('BILL-001/BILL-002: checkout returns a test URL with metadata and leaves tenant on Free', { skip: !enabled }, async () => {
+test('BILL-001/BILL-002: checkout runs real Stripe SDK with pinned API version, returns test URL, and leaves tenant on Free', { skip: !enabled }, async () => {
   const freeAttempt = await httpHelpers.request(server, 'POST', '/v1/billing/checkout', {
     headers: { 'X-Tenant-Id': FREE },
     body: {
@@ -206,13 +171,24 @@ test('BILL-001/BILL-002: checkout returns a test URL with metadata and leaves te
   });
   assert.equal(checkout.status, 200);
   assert.equal(checkout.json.sessionId, 'cs_test_session_0001');
-  assert.match(checkout.json.checkoutUrl, /^https:\/\/checkout\.stripe\.com\//);
+  assert.match(checkout.json.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_/);
   assert.ok(checkout.json.expiresAt);
-  assert.equal(checkoutCalls.length, 1);
-  assert.equal(checkoutCalls[0].client_reference_id, FREE);
-  assert.equal(checkoutCalls[0].metadata.tenant_id, FREE);
-  assert.equal(checkoutCalls[0].metadata.plan_code, 'pro');
-  assert.equal(checkoutCalls[0].line_items[0].price, TEST_PRICE_PRO);
+
+  // Verify real Stripe Node SDK outbound HTTP contract (headers + form params).
+  const checkoutReqs = harness.httpClient.getRequests('POST', '/v1/checkout/sessions');
+  assert.equal(checkoutReqs.length, 1);
+  assert.equal(checkoutReqs[0].headers['Stripe-Version'], stripeConfig.STRIPE_API_VERSION);
+  assert.equal(checkoutReqs[0].headers.Authorization, `Bearer ${harness.secretKey}`);
+  assert.equal(checkoutReqs[0].params.mode, 'subscription');
+  assert.equal(checkoutReqs[0].params.client_reference_id, FREE);
+  assert.equal(checkoutReqs[0].params['metadata[tenant_id]'], FREE);
+  assert.equal(checkoutReqs[0].params['metadata[plan_code]'], 'pro');
+  assert.equal(checkoutReqs[0].params['line_items[0][price]'], harness.priceIdPro);
+  assert.equal(checkoutReqs[0].params['subscription_data[metadata][tenant_id]'], FREE);
+
+  const customerCreateReqs = harness.httpClient.getRequests('POST', '/v1/customers');
+  assert.equal(customerCreateReqs.length, 1);
+  assert.equal(customerCreateReqs[0].params['metadata[tenant_id]'], FREE);
 
   // BILL-002: tenant remains Free with no subscription row until webhook arrives.
   const usage = await readUsage(FREE);
@@ -223,12 +199,35 @@ test('BILL-001/BILL-002: checkout returns a test URL with metadata and leaves te
   assert.equal(subRows.length, 0);
 });
 
+test('BILL-001: checkout reuses existing Stripe customer found via SDK customers.list without creating a duplicate', { skip: !enabled }, async () => {
+  const { rows } = await pool.query('SELECT email FROM tenants WHERE id = $1', [FREE]);
+  installStripeHarness({
+    existingCustomers: [
+      { id: 'cus_test_existing_42', email: rows[0].email, name: 'Demo Free Co' }
+    ]
+  });
+
+  const checkout = await httpHelpers.request(server, 'POST', '/v1/billing/checkout', {
+    headers: { 'X-Tenant-Id': FREE },
+    body: {
+      planCode: 'pro',
+      successUrl: 'http://localhost:3000/billing/success',
+      cancelUrl: 'http://localhost:3000/billing/cancel'
+    }
+  });
+  assert.equal(checkout.status, 200);
+  assert.equal(harness.httpClient.getRequests('POST', '/v1/customers').length, 0);
+  const sessionReq = harness.httpClient.getRequests('POST', '/v1/checkout/sessions')[0];
+  assert.equal(sessionReq.params.customer, 'cus_test_existing_42');
+});
+
 test('BILL-003 (PROBE 4): forged or missing webhook signature returns 400 and writes nothing', { skip: !enabled }, async () => {
-  const event = {
-    id: 'evt_forged_0001',
-    type: 'checkout.session.completed',
-    data: { object: { customer: 'cus_forged', subscription: 'sub_forged', metadata: { tenant_id: FREE, plan_code: 'pro' } } }
-  };
+  const event = stripeFixtures.checkoutCompletedEvent({
+    eventId: 'evt_forged_0001',
+    customerId: 'cus_forged',
+    subscriptionId: 'sub_forged',
+    tenantId: FREE
+  });
 
   const forged = await sendSignedWebhook(event, { signatureOverride: 't=123456,v1=deadbeef' });
   assert.equal(forged.status, 400);
@@ -245,25 +244,24 @@ test('BILL-003 (PROBE 4): forged or missing webhook signature returns 400 and wr
   assert.equal(usage.json.plan.code, 'free');
 });
 
-test('BILL-004/BILL-005 (PROBE 3 & 4): checkout.session.completed flips Free -> Pro and replay is deduplicated', { skip: !enabled }, async () => {
-  const event = {
-    id: 'evt_checkout_done_0001',
-    type: 'checkout.session.completed',
-    api_version: '2024-06-20',
-    data: {
-      object: {
-        id: 'cs_test_session_0001',
-        customer: 'cus_test_free_upgraded',
-        subscription: 'sub_test_free_upgraded',
-        client_reference_id: FREE,
-        metadata: { tenant_id: FREE, plan_code: 'pro' }
-      }
-    }
-  };
+test('BILL-004/BILL-005 (PROBE 3 & 4): checkout.session.completed flips Free -> Pro via SDK retrieve and replay is deduplicated', { skip: !enabled }, async () => {
+  const event = stripeFixtures.checkoutCompletedEvent({
+    eventId: 'evt_checkout_done_0001',
+    sessionId: 'cs_test_session_0001',
+    customerId: 'cus_test_free_upgraded',
+    subscriptionId: 'sub_test_free_upgraded',
+    tenantId: FREE,
+    planCode: 'pro'
+  });
 
   const first = await sendSignedWebhook(event);
   assert.equal(first.status, 200);
   assert.deepEqual(first.json, { received: true, duplicate: false });
+
+  // Verify real Stripe SDK retrieved the subscription fixture via GET /v1/subscriptions/:id.
+  const subReqs = harness.httpClient.getRequests('GET', '/v1/subscriptions/sub_test_free_upgraded');
+  assert.equal(subReqs.length, 1);
+  assert.equal(subReqs[0].headers['Stripe-Version'], stripeConfig.STRIPE_API_VERSION);
 
   const usage = await readUsage(FREE);
   assert.equal(usage.status, 200);
@@ -272,10 +270,11 @@ test('BILL-004/BILL-005 (PROBE 3 & 4): checkout.session.completed flips Free -> 
   assert.equal(usage.json.usage.tokens.limit, 5000000);
   assert.equal(usage.json.subscription.status, 'active');
 
-  // Replay the exact same event -> duplicate: true, no duplicate rows.
+  // Replay the exact same event -> duplicate: true, no duplicate rows or extra SDK calls.
   const replay = await sendSignedWebhook(event);
   assert.equal(replay.status, 200);
   assert.deepEqual(replay.json, { received: true, duplicate: true });
+  assert.equal(harness.httpClient.getRequests('GET', '/v1/subscriptions/').length, 1);
 
   const { rows: evRows } = await pool.query('SELECT count(*)::int AS n, status FROM stripe_events GROUP BY status');
   assert.equal(evRows.length, 1);
@@ -289,22 +288,20 @@ test('BILL-004/BILL-005 (PROBE 3 & 4): checkout.session.completed flips Free -> 
 test('BILL-006/BILL-012: subscription.updated is idempotent across distinct event IDs and past_due drives 402', { skip: !enabled }, async () => {
   await postUsage(PRO, 'bill-before-pastdue-1', { type: 'api_call', quantity: 2 });
 
-  const subUpdate1 = {
-    id: 'evt_sub_upd_0001',
-    type: 'customer.subscription.updated',
-    data: {
-      object: {
-        id: 'sub_seed_demo_pro',
-        customer: 'cus_seed_demo_pro',
-        status: 'past_due',
-        cancel_at_period_end: false,
-        current_period_start: 1793491200,
-        current_period_end: 1796083200,
-        items: { data: [{ price: { id: TEST_PRICE_PRO } }] }
-      }
-    }
-  };
-  const subUpdate2 = { ...subUpdate1, id: 'evt_sub_upd_0002' };
+  const subUpdate1 = stripeFixtures.subscriptionUpdatedEvent({
+    eventId: 'evt_sub_upd_0001',
+    subscriptionId: 'sub_seed_demo_pro',
+    customerId: 'cus_seed_demo_pro',
+    status: 'past_due',
+    priceId: harness.priceIdPro
+  });
+  const subUpdate2 = stripeFixtures.subscriptionUpdatedEvent({
+    eventId: 'evt_sub_upd_0002',
+    subscriptionId: 'sub_seed_demo_pro',
+    customerId: 'cus_seed_demo_pro',
+    status: 'past_due',
+    priceId: harness.priceIdPro
+  });
 
   const r1 = await sendSignedWebhook(subUpdate1);
   const r2 = await sendSignedWebhook(subUpdate2);
@@ -329,19 +326,12 @@ test('BILL-006/BILL-012: subscription.updated is idempotent across distinct even
 test('BILL-011: customer.subscription.deleted returns tenant to Free immediately and keeps counters', { skip: !enabled }, async () => {
   await postUsage(PRO, 'bill-before-delete-1', { type: 'api_call', quantity: 3 });
 
-  const delEvent = {
-    id: 'evt_sub_del_0001',
-    type: 'customer.subscription.deleted',
-    data: {
-      object: {
-        id: 'sub_seed_demo_pro',
-        customer: 'cus_seed_demo_pro',
-        status: 'canceled',
-        current_period_start: 1793491200,
-        current_period_end: 1796083200
-      }
-    }
-  };
+  const delEvent = stripeFixtures.subscriptionDeletedEvent({
+    eventId: 'evt_sub_del_0001',
+    subscriptionId: 'sub_seed_demo_pro',
+    customerId: 'cus_seed_demo_pro',
+    priceId: harness.priceIdPro
+  });
 
   const res = await sendSignedWebhook(delEvent);
   assert.equal(res.status, 200);
@@ -359,18 +349,14 @@ test('BILL-011: customer.subscription.deleted returns tenant to Free immediately
 });
 
 test('BILL-007: handler failure returns 500 with status processing, then retry completes', { skip: !enabled }, async () => {
-  const event = {
-    id: 'evt_retry_after_fail_01',
-    type: 'checkout.session.completed',
-    data: {
-      object: {
-        id: 'cs_test_retry_01',
-        customer: 'cus_test_retry_01',
-        subscription: 'sub_test_retry_01',
-        metadata: { tenant_id: FREE, plan_code: 'pro' }
-      }
-    }
-  };
+  const event = stripeFixtures.checkoutCompletedEvent({
+    eventId: 'evt_retry_after_fail_01',
+    sessionId: 'cs_test_retry_01',
+    customerId: 'cus_test_retry_01',
+    subscriptionId: 'sub_test_retry_01',
+    tenantId: FREE,
+    planCode: 'pro'
+  });
 
   stripeEventsService.setWebhookTestHook(() => {
     throw new Error('simulated transient DB outage');
@@ -396,25 +382,21 @@ test('BILL-007: handler failure returns 500 with status processing, then retry c
 });
 
 test('BILL-007: unknown tenant and unsupported event types return 200 ignored without creating tenants', { skip: !enabled }, async () => {
-  const unknownTenant = await sendSignedWebhook({
-    id: 'evt_unknown_tenant_01',
-    type: 'checkout.session.completed',
-    data: {
-      object: {
-        customer: 'cus_nobody_999',
-        subscription: 'sub_nobody_999',
-        metadata: { tenant_id: '99999999-9999-4999-8999-999999999999', plan_code: 'pro' }
-      }
-    }
-  });
+  const unknownTenant = await sendSignedWebhook(
+    stripeFixtures.checkoutCompletedEvent({
+      eventId: 'evt_unknown_tenant_01',
+      customerId: 'cus_nobody_999',
+      subscriptionId: 'sub_nobody_999',
+      tenantId: '99999999-9999-4999-8999-999999999999',
+      planCode: 'pro'
+    })
+  );
   assert.equal(unknownTenant.status, 200);
   assert.deepEqual(unknownTenant.json, { received: true, ignored: true, reason: 'unknown_tenant' });
 
-  const unsupported = await sendSignedWebhook({
-    id: 'evt_unsupported_01',
-    type: 'invoice.created',
-    data: { object: { id: 'in_test_01' } }
-  });
+  const unsupported = await sendSignedWebhook(
+    stripeFixtures.unsupportedInvoiceCreatedEvent({ eventId: 'evt_unsupported_01' })
+  );
   assert.equal(unsupported.status, 200);
   assert.deepEqual(unsupported.json, { received: true, ignored: true, reason: 'unsupported_event' });
 

@@ -1,12 +1,13 @@
 require('dotenv').config();
 
-const { assertTestModeKey } = require('./stripe');
+const { assertTestModeKey, resolveLocalApiOverride } = require('./stripe');
 
 const environment = process.env.NODE_ENV || 'development';
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || null;
 
-// BILL-008: refuse non-test Stripe keys at startup before accepting traffic.
+// BILL-008: refuse non-test Stripe keys and non-loopback/production API overrides at startup.
 assertTestModeKey(stripeSecretKey);
+resolveLocalApiOverride(process.env);
 
 module.exports = {
   nodeEnv: environment,
