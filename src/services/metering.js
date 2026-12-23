@@ -16,7 +16,7 @@ const pool = require('../config/database');
 const pricing = require('../config/pricing');
 const repository = require('../repositories/usage.repository');
 const { stableStringify } = require('../lib/stable-json');
-const { periodFor, retryAfterSeconds } = require('./period');
+const { currentTime, periodFor, retryAfterSeconds } = require('./period');
 const { isEntitled, paymentRequiredMessage } = require('./entitlement');
 
 /**
@@ -147,7 +147,7 @@ function buildResponseBody({ claim, billing, pricingVersion, period, reserved })
  * @returns {Promise<{ok: true, status: number, body: object, replayed: boolean}
  *   | {ok: false, status: number, code: string, message: string, details: any, retryAfter?: number}>}
  */
-async function recordUsage({ tenantId, type, quantity, tokens, idempotencyKey, now = new Date() }) {
+async function recordUsage({ tenantId, type, quantity, tokens, idempotencyKey, now = currentTime() }) {
   const period = periodFor(now);
   const requestHash = requestHashFor({ type, quantity, tokens });
   const priced = pricing.priceEvent({ type, quantity, tokens });

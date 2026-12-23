@@ -9,7 +9,7 @@
  */
 
 const assert = require('node:assert/strict');
-const { test, before, after, beforeEach } = require('node:test');
+const { test, before, after, beforeEach, afterEach } = require('node:test');
 
 const helpers = require('./helpers/database');
 const httpHelpers = require('./helpers/http');
@@ -22,7 +22,7 @@ if (enabled) {
 
 const app = enabled ? require('../src/app') : null;
 const appPool = enabled ? require('../src/config/database') : null;
-const { periodFor, lastClosedPeriod } = require('../src/services/period');
+const { periodFor, lastClosedPeriod, setClock, resetClock } = require('../src/services/period');
 const closeJob = require('../scripts/jobs/close-periods');
 
 const FREE = helpers.FREE_TENANT_ID;
@@ -40,14 +40,20 @@ before(async () => {
 
 after(async () => {
   if (!enabled) return;
-  await httpHelpers.stopServer(server);
-  await pool.end();
-  await appPool.end();
+  resetClock();
+  if (server) await httpHelpers.stopServer(server);
+  if (pool) await pool.end();
+  if (appPool) await appPool.end();
 });
 
 beforeEach(async () => {
   if (!enabled) return;
+  resetClock();
   await helpers.resetUsageState(pool);
+});
+
+afterEach(() => {
+  resetClock();
 });
 
 function postUsage(tenantId, idempotencyKey, body, rawBody) {
@@ -526,4 +532,115 @@ test('USG-004/TEN-006/PLAT-003: close job deduplicates multi-event tenants, hono
   assert.equal(parsedAlert.level, 'alert');
   assert.equal(parsedAlert.job, 'close-periods');
   assert.equal(parsedAlert.tenantId, PRO);
+});
+
+test('COST-005: stored historical event amounts are summed verbatim and never re-priced on read', { skip: !enabled }, async () => {
+  const period = periodFor(new Date());
+
+  // Seed an earlier-version event priced at a historical rate (9,999 µ$ for 1 API call).
+  await pool.query(
+    `INSERT INTO usage_events (
+       tenant_id, type, api_calls, billable_quantity, amount_micros,
+       pricing_version, idempotency_key, request_hash, period_start
+     ) VALUES ($1, 'api_call', 1, 1, 9999, '2025-01-v0', 'hist-rate-key-01', 'hist-hash', $2)`,
+    [FREE, period.start]
+  );
+  await setCounter(FREE, 1, 0, period.start);
+
+  // Record a new event under the current pinned pricing version (2026-11-v1 -> 200 µ$).
+  const fresh = await postUsage(FREE, 'curr-rate-key-01', { type: 'api_call', quantity: 1 });
+  assert.equal(fresh.status, 201);
+  assert.equal(fresh.json.amountMicros, 200);
+  assert.equal(fresh.json.pricingVersion, '2026-11-v1');
+
+  // GET /v1/usage must sum stored amounts (9,999 + 200 = 10,199 µ$), never recompute 2 * 200 = 400.
+  const summary = await readUsage(FREE);
+  assert.equal(summary.status, 200);
+  assert.equal(summary.json.usage.apiCalls.used, 2);
+  assert.equal(summary.json.usage.apiCalls.amountMicros, 10199);
+  assert.equal(summary.json.totalAmountMicros, 10199);
+  assert.equal(summary.json.pricingVersion, '2026-11-v1');
+
+  // Verify stored historical row kept its own version and amount untouched.
+  const { rows } = await pool.query(
+    `SELECT pricing_version, amount_micros::text AS amount_micros
+     FROM usage_events
+     WHERE idempotency_key = 'hist-rate-key-01'`
+  );
+  assert.equal(rows[0].pricing_version, '2025-01-v0');
+  assert.equal(rows[0].amount_micros, '9999');
+});
+
+test('USG-003: concurrent ingestion and reads never mix counter and amount snapshots', { skip: !enabled }, async () => {
+  const writes = Array.from({ length: 10 }, (_, i) =>
+    postUsage(PRO, `race-write-key-${String(i).padStart(2, '0')}`, { type: 'api_call', quantity: 1 })
+  );
+  const reads = Array.from({ length: 10 }, () => readUsage(PRO));
+
+  const [writeResults, readResults] = await Promise.all([
+    Promise.all(writes),
+    Promise.all(reads)
+  ]);
+
+  for (const res of writeResults) {
+    assert.equal(res.status, 201);
+  }
+
+  for (const res of readResults) {
+    assert.equal(res.status, 200);
+    const { apiCalls, tokens } = res.json.usage;
+    // Single-statement MVCC snapshot: counter and monetary sum must always match 1:1.
+    assert.equal(apiCalls.amountMicros, apiCalls.used * 200);
+    assert.equal(apiCalls.remaining, Math.max(apiCalls.limit - apiCalls.used, 0));
+    assert.equal(res.json.totalAmountMicros, apiCalls.amountMicros + tokens.amountMicros);
+  }
+
+  const finalRead = await readUsage(PRO);
+  assert.equal(finalRead.status, 200);
+  assert.equal(finalRead.json.usage.apiCalls.used, 10);
+  assert.equal(finalRead.json.usage.apiCalls.amountMicros, 2000);
+  assert.equal(finalRead.json.totalAmountMicros, 2000);
+});
+
+test('QTA-005/USG-005: HTTP rollover at 2026-12-01T00:00:00Z resets counters and keeps previous month intact', { skip: !enabled }, async () => {
+  // End of November 2026 (1 second before rollover).
+  setClock(() => new Date('2026-11-30T23:59:59.000Z'));
+  await setCounter(FREE, 999, 0, '2026-11-01');
+
+  const lastNov = await postUsage(FREE, 'nov-boundary-key-01', { type: 'api_call', quantity: 1 });
+  assert.equal(lastNov.status, 201);
+  assert.equal(lastNov.json.periodStart, '2026-11-01');
+  assert.equal(lastNov.json.quota.apiCalls.used, 1000);
+
+  const novBlocked = await postUsage(FREE, 'nov-blocked-key-01', { type: 'api_call', quantity: 1 });
+  assert.equal(novBlocked.status, 429);
+  assert.equal(Number(novBlocked.headers['retry-after']), 1);
+
+  const novRead = await readUsage(FREE);
+  assert.equal(novRead.status, 200);
+  assert.equal(novRead.json.period.start, '2026-11-01');
+  assert.equal(novRead.json.period.end, '2026-12-01');
+  assert.equal(novRead.json.usage.apiCalls.used, 1000);
+
+  // Exact first instant of December 2026 -> fresh zeroed period.
+  setClock(() => new Date('2026-12-01T00:00:00.000Z'));
+
+  const decReadBefore = await readUsage(FREE);
+  assert.equal(decReadBefore.status, 200);
+  assert.equal(decReadBefore.json.period.start, '2026-12-01');
+  assert.equal(decReadBefore.json.period.end, '2027-01-01');
+  assert.equal(decReadBefore.json.usage.apiCalls.used, 0);
+  assert.equal(decReadBefore.json.usage.apiCalls.remaining, 1000);
+  assert.equal(decReadBefore.json.totalAmountMicros, 0);
+
+  const firstDec = await postUsage(FREE, 'dec-first-key-0001', { type: 'api_call', quantity: 1 });
+  assert.equal(firstDec.status, 201);
+  assert.equal(firstDec.json.periodStart, '2026-12-01');
+  assert.equal(firstDec.json.periodEnd, '2027-01-01');
+  assert.equal(firstDec.json.quota.apiCalls.used, 1);
+  assert.equal(firstDec.json.quota.apiCalls.remaining, 999);
+
+  // Confirm November counter row is completely untouched alongside December's new row.
+  assert.deepEqual(await counterFor(FREE, '2026-11-01'), { api_calls_used: '1000', tokens_used: '0' });
+  assert.deepEqual(await counterFor(FREE, '2026-12-01'), { api_calls_used: '1', tokens_used: '0' });
 });

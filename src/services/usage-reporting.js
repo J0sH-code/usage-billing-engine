@@ -9,7 +9,7 @@
 const pool = require('../config/database');
 const pricing = require('../config/pricing');
 const repository = require('../repositories/usage.repository');
-const { periodFor } = require('./period');
+const { currentTime, periodFor } = require('./period');
 const { effectiveStatus } = require('./entitlement');
 
 function toBigInt(value) {
@@ -21,7 +21,7 @@ function toCount(value) {
   return pricing.toSafeInteger(toBigInt(value));
 }
 
-async function getUsage({ tenantId, now = new Date() }) {
+async function getUsage({ tenantId, now = currentTime() }) {
   const period = periodFor(now);
   const client = await pool.connect();
 

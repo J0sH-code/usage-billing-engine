@@ -5,6 +5,23 @@
  * Every feature imports this module; no other code computes month boundaries.
  */
 
+let clockFn = () => new Date();
+
+function currentTime() {
+  return clockFn();
+}
+
+function setClock(fn) {
+  if (typeof fn !== 'function') {
+    throw new TypeError('Clock must be a function returning a Date');
+  }
+  clockFn = fn;
+}
+
+function resetClock() {
+  clockFn = () => new Date();
+}
+
 function pad2(value) {
   return String(value).padStart(2, '0');
 }
@@ -15,7 +32,7 @@ function pad2(value) {
  * @param {Date|string|number} [instant]
  * @returns {{ start: string, end: string, resetsAt: string, startDate: Date, endDate: Date }}
  */
-function periodFor(instant = new Date()) {
+function periodFor(instant = currentTime()) {
   const d = instant instanceof Date ? instant : new Date(instant);
   if (Number.isNaN(d.getTime())) {
     throw new TypeError('Invalid instant');
@@ -41,7 +58,7 @@ function periodFor(instant = new Date()) {
 /**
  * The most recently completed period, used by the close-period job.
  */
-function lastClosedPeriod(instant = new Date()) {
+function lastClosedPeriod(instant = currentTime()) {
   const now = instant instanceof Date ? instant : new Date(instant);
   if (Number.isNaN(now.getTime())) {
     throw new TypeError('Invalid instant');
@@ -54,7 +71,7 @@ function lastClosedPeriod(instant = new Date()) {
 /**
  * Whole seconds from `now` until `resetsAt`, floored at 1 (QTA-003).
  */
-function retryAfterSeconds(resetsAt, now = new Date()) {
+function retryAfterSeconds(resetsAt, now = currentTime()) {
   const reset = new Date(resetsAt);
   if (Number.isNaN(reset.getTime())) {
     throw new TypeError('Invalid resetsAt');
@@ -62,4 +79,11 @@ function retryAfterSeconds(resetsAt, now = new Date()) {
   return Math.max(Math.ceil((reset.getTime() - now.getTime()) / 1000), 1);
 }
 
-module.exports = { periodFor, lastClosedPeriod, retryAfterSeconds };
+module.exports = {
+  currentTime,
+  setClock,
+  resetClock,
+  periodFor,
+  lastClosedPeriod,
+  retryAfterSeconds
+};
