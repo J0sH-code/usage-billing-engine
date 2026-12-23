@@ -47,5 +47,5 @@ Honest log of how this capstone was built, where AI tooling helped, where it got
 
 ## Honest verification gaps
 
-- **Live Stripe CLI test-mode Checkout & webhook replay:** Not run on this machine because no Stripe test account credentials or Stripe CLI binary are configured locally. All Checkout and webhook flows — including real Stripe SDK raw-body HMAC-SHA256 signature verification, forged signature rejection, duplicate replay, handler failure + retry, `past_due` → `402`, and `subscription.deleted` → `free` — are verified deterministically via `test/billing.acceptance.test.js` and `test/billing-unit.test.js`.
-- **Docker build / `docker compose up`:** Check `EVIDENCE.md` for the exact local Docker verification status on this machine.
+- **Hosted Stripe Dashboard Checkout UI & `stripe login`/`stripe listen`:** Stripe does not support account registration in the Philippines. All Checkout and webhook flows — including real `stripe@14.25.0` SDK HTTP calls (`apiVersion: '2023-10-16'`) and raw-body HMAC-SHA256 verification — are verified both in `test/billing.acceptance.test.js` (`MockStripeHttpClient`) and live against `node src/server.js` + PostgreSQL via `scripts/probes/stripe-billing-probe.js`.
+- **Docker build & `docker compose up -d db`:** Verified on `2026-12-23` (`node:20-alpine` app container with `.dockerignore` + `postgres:16-alpine` compose DB, `78/78` tests passing; see `EVIDENCE.md`).

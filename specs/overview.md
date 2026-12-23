@@ -1,7 +1,7 @@
 # System overview
 
-**Status:** All six core features implemented and verified 2026-12-16 (`69/69` tests passing); submission pack complete. Live Stripe CLI and Docker engine verification remain environment-pending.
-**Last updated:** 2026-12-16
+**Status:** All six core features implemented and verified 2026-12-23 (`78/78` tests passing on Docker PostgreSQL 16 and native PostgreSQL 18.4; Docker build + containerized runtime + live-server Stripe probe verified); submission pack complete. Hosted Stripe Dashboard UI / authenticated `stripe listen` unavailable regionally from the Philippines.
+**Last updated:** 2026-12-23
 
 ## Purpose
 
@@ -81,7 +81,7 @@ The capstone submission additionally requires `README.md`, `capstone.yaml`, `EVI
 
 ## Verified current state
 
-Verified on 2026-12-16 against local PostgreSQL 18.4 (`127.0.0.1:5433`; see [`EVIDENCE.md`](../EVIDENCE.md) and [2026-12-16 completion handoff](handoffs/2026-12-16-implementation-complete.md)):
+Verified on 2026-12-23 against Docker `postgres:16-alpine` and native PostgreSQL 18.4 (`127.0.0.1:5433`; see [`EVIDENCE.md`](../EVIDENCE.md)):
 
-- **Implemented and passing (`69/69` tests with DB; `34 pass / 35 skipped` unit-only):** `GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe` (raw-body HMAC verification before `express.json()`), `BILL-008` startup `sk_live_` refusal, ordered SQL migrations with checksum drift detection, idempotent seed, `BigInt` micro-dollar pricing, `scripts/jobs/close-periods.js` (with `DISTINCT`, `TEN-006` plan resolution, 3 backoff retries, and fault-injected failure alerts), and full Layer 1 submission pack (`README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`).
-- **Not verified in this environment:** Docker Desktop Linux engine was stopped (so `docker build` / `docker compose up` were not executed); live Stripe CLI / hosted Checkout UI was not run (no Stripe credentials/CLI installed locally; Stripe SDK HMAC verification and all webhook handlers are verified in `test/billing.acceptance.test.js`); `COST-005` runtime rate-change and `USG-003` concurrent read/write races were reviewed by design only.
+- **Implemented and passing (`78/78` tests with DB; `39 pass / 39 skipped` unit-only):** `GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe` (raw-body HMAC verification before `express.json()`), `BILL-008` startup `sk_live_` refusal, ordered SQL migrations with checksum drift detection, idempotent seed, `BigInt` micro-dollar pricing, `COST-005` / `USG-003` / `QTA-005` / `USG-005` DB acceptance coverage, `scripts/jobs/close-periods.js`, `scripts/probes/stripe-billing-probe.js`, `docker build` + `docker compose up -d db` containerized verification, and full Layer 1 submission pack (`README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`, `.dockerignore`).
+- **Not verified in this environment:** Hosted Stripe Dashboard Checkout UI and authenticated `stripe listen` cannot be run from the Philippines due to regional Stripe account availability (all Checkout, subscription retrieval, error handling, and raw-body HMAC webhook flows are verified with real `stripe@14.25.0` SDK calls in `test/billing.acceptance.test.js` and live via `scripts/probes/stripe-billing-probe.js`).

@@ -9,7 +9,8 @@ Anything not exercised live is named explicitly in [Not verified](#not-verified)
 | --- | --- |
 | Node.js | `v24.11.1` |
 | npm | `11.6.2` |
-| PostgreSQL | `PostgreSQL 18.4` on `127.0.0.1:5433` (`docker-compose.yml` pins PostgreSQL 16) |
+| PostgreSQL | `PostgreSQL 16` (`docker compose up -d db`, `postgres:16-alpine`) and native `PostgreSQL 18.4` on `127.0.0.1:5433` |
+| Docker | `Docker Desktop 28.3.2` (`node:20-alpine` app image + `postgres:16-alpine` compose service) |
 | Databases | `usage_billing_engine` (dev), `usage_billing_test` (acceptance) |
 | Full command | `TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/usage_billing_test npm test` |
 | Unit-only command | `npm test` |
@@ -64,6 +65,44 @@ Live `GET /health` against `node src/server.js`:
 
 ```json
 {"status":"ok","service":"usage-billing-engine","database":"up","timestamp":"2026-12-16T04:02:37.020Z"}
+```
+
+## Docker build & containerization (`2026-12-23`)
+
+Verified with `.dockerignore` excluding `.env`, `.pgdata`, `node_modules`, `.git`, and logs (`152.40kB` build context; `docker run --rm usage-billing-engine:verify ls -la /src` confirmed only `.dockerignore`, `.env.example`, `db/`, `node_modules/`, `package*.json`, `scripts/`, and `src/` in the image):
+
+```text
+docker build -t usage-billing-engine:verify .
+#8 RUN npm ci --omit=dev -> added 86 packages, found 0 vulnerabilities (node:20-alpine)
+
+docker compose up -d --wait db
+Container usage-billing-engine-db-1  Healthy (postgres:16-alpine on host port 5433)
+
+Containerized migrate (1st & 2nd runs):
+  Done: 5 applied, 0 already present.
+  Done: 0 applied, 5 already present.
+
+Containerized seed (1st & 2nd runs):
+  Seed completed: 2 plans, 2 demo tenants.
+  Seed completed: 2 plans, 2 demo tenants.
+
+Containerized close-periods job:
+  close-periods: 0 tenant(s) for 2026-11-01..2026-12-01
+  close-periods: complete
+
+Containerized BILL-008 guard (STRIPE_SECRET_KEY=sk_live_...redacted):
+  Error: STRIPE_SECRET_KEY must be a Stripe test-mode key prefixed with "sk_test_". Live keys are refused.
+  exit=1
+
+Containerized HTTP probes (usage-billing-engine:verify -> db:5432):
+  GET  /health               -> 200 {"status":"ok","service":"usage-billing-engine","database":"up","timestamp":"2026-12-23T15:12:10.593Z"}
+  POST /v1/usage (1st)       -> 201 qty=2500 amountMicros=6750 version=2026-11-v1
+  POST /v1/usage (replay)    -> 201 replayed=true exactBytes=true
+  GET  /v1/usage             -> 200 totalAmountMicros=6750 tokensUsed=2500
+  POST /v1/billing/checkout  -> 503 billing_not_configured
+
+Full acceptance suite against Docker PostgreSQL 16 (TEST_DATABASE_URL=... npm test):
+  tests 78 | pass 78 | fail 0 | skipped 0 | duration_ms 12407.4079
 ```
 
 ## Metering — MET-001 … MET-010
@@ -203,7 +242,6 @@ PASS: Live-server PROBE 3 & PROBE 4 completed cleanly.
 ## Not verified
 
 - **Live Stripe Dashboard Checkout UI & `stripe login`/`stripe listen`:** Stripe does not support account registration in the Philippines, so hosted `checkout.stripe.com` UI and authenticated Stripe CLI sessions cannot be run from this machine. Instead, PROBE 3 & PROBE 4 are verified both in `test/billing.acceptance.test.js` (`MockStripeHttpClient`) and against a live `node src/server.js` + PostgreSQL 18 process via `scripts/probes/stripe-billing-probe.js` (real `stripe@14.25.0` HTTP calls with pinned `apiVersion: '2023-10-16'` to a loopback OpenAPI fixture server — also compatible with official `stripe/stripe-mock` — plus real raw-body HMAC-SHA256 webhook signatures). A reviewer in a Stripe-supported country can supply test-mode keys in `.env` and run `stripe listen --forward-to localhost:3000/webhooks/stripe` with zero code changes.
-- **Docker build & `docker compose up -d db`:** Docker Desktop Linux engine was stopped on this host (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`); native PostgreSQL 18.4 verified the schema, seed, server, job, and all 39 database acceptance tests.
 
 ## Secret & hygiene check
 

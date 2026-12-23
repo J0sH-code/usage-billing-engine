@@ -1,7 +1,7 @@
 # Traceability: capstone brief → requirements → evidence
 
-**Status:** Updated 2026-12-16 after full implementation and `69/69` passing acceptance/unit run (see [`EVIDENCE.md`](../../EVIDENCE.md) and [2026-12-16 completion handoff](../handoffs/2026-12-16-implementation-complete.md)). All core requirements and submission pack files are implemented; live Stripe CLI and Docker engine execution remain environment-unverified and explicitly noted.
-**Last updated:** 2026-12-16
+**Status:** Updated 2026-12-23 after `78/78` passing acceptance/unit run on Docker `postgres:16-alpine` and native PostgreSQL 18.4, `docker build` + containerized runtime verification, and live-server Stripe probe (see [`EVIDENCE.md`](../../EVIDENCE.md)). All core requirements and submission pack files are implemented; hosted Stripe Dashboard Checkout UI / authenticated `stripe listen` remain unavailable regionally from the Philippines and explicitly noted.
+**Last updated:** 2026-12-23
 
 This table exists so a reviewer — human or agent — can move from a brief promise to the requirement that owns it and the artifact that proves it.
 When a row changes state, change it here and in the owning spec in the same edit.
@@ -20,7 +20,7 @@ When a row changes state, change it here and in the owning spec in the same edit
 | Subscription checkout works end to end in Stripe test mode | BILL-001…005 | PROBE 3 | `PROBE-3` | **Verified (automated)** (mocked Checkout API + real SDK HMAC webhook; live CLI unrun) |
 | Webhooks verify signatures, ignore duplicates, update plan/status | BILL-003…007 | PROBE 4 | `PROBE-4` | **Verified (automated)** (real Stripe SDK HMAC on raw body; `BILL-008` startup guard verified) |
 | Database includes tenants, plans, subscriptions, usage events; data isolated per tenant | TEN-001…006, PLAT-004 | Schema inspection + isolation test | `TEN-002` | **Verified** |
-| README, architecture diagram, setup instructions, required files | PLAT-010 | Clean-machine run + submission pack | `PLAT-010` | **Verified (native PG)** (`README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example` present; Docker unrun locally) |
+| README, architecture diagram, setup instructions, required files | PLAT-010 | Clean-machine run + submission pack | `PLAT-010` | **Verified (Docker + native PG)** (`docker build`, `docker compose up -d db`, containerized migrate/seed/app/job, `README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`, `.dockerignore`) |
 
 ## Shared track requirements (brief Section 12)
 
@@ -48,7 +48,7 @@ When a row changes state, change it here and in the owning spec in the same edit
 
 | Brief phase | Spec phase | Gate evidence |
 | --- | --- | --- |
-| 1 Design | 1 | **Passed 2026-12-16**: specs committed, migrations (with checksum drift check) & seed idempotent, health `up`, `capstone.yaml` present, `npm test` runs cleanly; Docker engine stopped on this host |
+| 1 Design | 1 | **Passed 2026-12-23**: specs committed, `docker build` + `docker compose up -d db` (`postgres:16-alpine`), `.dockerignore`, migrations (with checksum drift check) & seed idempotent, health `up`, `capstone.yaml` present, `npm test` runs cleanly |
 | 2 Core billing logic | 2 | **Passed 2026-12-16**: PROBE 1, PROBE 2, 6-way concurrent 999/1,000 race, downgraded cross-quota fix, post-upgrade replay & layering fixes all pass |
 | 3 Stripe integration | 3 | **Passed (automated) 2026-12-16**: `BILL-001`…`BILL-012`, `BILL-008` startup refusal, real SDK raw-body HMAC verification, PROBE 3 & PROBE 4 pass in `test/billing.acceptance.test.js`; live Stripe CLI unrun locally |
 | 4 Cost and finalization | 4 | **Passed (automated) 2026-12-16**: PROBE 5 passes on live server; `close-periods.js` fixed & fault-tested; `69/69` tests pass; all 5 required submission files present |

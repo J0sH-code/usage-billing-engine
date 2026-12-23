@@ -1,7 +1,7 @@
 # Usage Metering & Billing Engine — specification system
 
-**Status:** All six core features implemented and verified 2026-12-16 (`69/69` `node:test` checks passing against PostgreSQL 18.4; submission pack files `README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example` present). Live Stripe CLI/Dashboard Checkout and Docker Desktop engine remain environment-unverified and are explicitly recorded in [`EVIDENCE.md`](../EVIDENCE.md).
-**Last updated:** 2026-12-16
+**Status:** All six core features implemented and verified 2026-12-23 (`78/78` `node:test` checks passing against Docker `postgres:16-alpine` and native PostgreSQL 18.4; `docker build` + containerized runtime + live-server Stripe probe verified; submission pack files `README.md`, `capstone.yaml`, `EVIDENCE.md`, `BUILDLOG.md`, `.env.example`, `.dockerignore` present). Hosted Stripe Dashboard Checkout UI / authenticated `stripe listen` remain unavailable regionally from the Philippines and are explicitly recorded in [`EVIDENCE.md`](../EVIDENCE.md).
+**Last updated:** 2026-12-23
 
 This directory is the authoritative description of what the service must do, what it does today, and how work is handed between humans and agents.
 Read it before changing behavior, schema, or contracts.
@@ -92,6 +92,6 @@ Drafting, clarifying and designing may overlap; agreement is required for intend
 
 ## Current versus proposed
 
-All five HTTP routes (`GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe`), migrations, seed, and `scripts/jobs/close-periods.js` are implemented and pass `69/69` tests in `test/` with `TEST_DATABASE_URL` set (see [`EVIDENCE.md`](../EVIDENCE.md) and [2026-12-16 completion handoff](handoffs/2026-12-16-implementation-complete.md)).
-The reopened defects from the 2026-12-16 audit (downgraded cross-quota `429`, `close-periods.js` missing `DISTINCT`/plan precedence/4s retry, layering in `tenant.js`/`usage.routes.js`, `BigInt` sum guard, migration checksum drift check, and test-runner helper discovery) are resolved and covered by regression tests.
-Live Stripe CLI / hosted Checkout UI and Docker build/compose remain unrun on this machine due to environment constraints and are named in [`EVIDENCE.md`](../EVIDENCE.md).
+All five HTTP routes (`GET /health`, `POST /v1/usage`, `GET /v1/usage`, `POST /v1/billing/checkout`, `POST /webhooks/stripe`), migrations, seed, `scripts/jobs/close-periods.js`, Docker build/compose, and `scripts/probes/stripe-billing-probe.js` are implemented and verified (`78/78` tests passing with `TEST_DATABASE_URL` set on both Docker PostgreSQL 16 and native PostgreSQL 18.4; see [`EVIDENCE.md`](../EVIDENCE.md)).
+The reopened defects from the 2026-12-16 audit and the remaining DB verification gaps (`COST-005`, `USG-003`, `QTA-005`/`USG-005`) are all resolved and covered by automated acceptance tests.
+Hosted Stripe Dashboard Checkout UI / authenticated `stripe listen` cannot be run from the Philippines due to regional Stripe account availability and are named in [`EVIDENCE.md`](../EVIDENCE.md).

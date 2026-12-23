@@ -139,4 +139,3 @@ Mounted before `express.json()` with `express.raw({ type: "application/json" })`
 - **No historical usage API**; only the current UTC month is readable. Closed periods are stored in `usage_period_snapshots` for audit.
 - **No invoices, proration, overage billing, usage alerts (other than structured job/webhook alerts), or dashboard.**
 - Idempotency keys and stored responses are retained indefinitely (open question Q2).
-- `docker compose up` and `docker build` were not executed on this machine because the Docker Desktop Linux engine was stopped; native PostgreSQL 18.4 was used for verification.
